@@ -6,6 +6,9 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
+permissions:
+  contents: write          # needed only by the tag-release step
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -64,3 +67,18 @@ jobs:
             android/app/build/outputs/apk/debug/*.apk
             android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+
+      - name: Publish a GitHub Release with the APK (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          apks=(android/app/build/outputs/apk/*/*.apk)
+          if [ ${#apks[@]} -eq 0 ]; then echo "no APKs to publish"; exit 1; fi
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "${apks[@]}" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "${apks[@]}" \
+              --title "Petal Pop $GITHUB_REF_NAME" --generate-notes
+          fi

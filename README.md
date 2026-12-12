@@ -111,9 +111,15 @@ any balance change.
 
 ## Shipping (APK)
 
-The game is plain static files, so packaging is: `game/` folder + a thin
-Android `WebView` shell that loads `file:///android_asset/index.html` and forwards
-the hardware back button to `window.PetalPop.back()`. A GitHub Actions workflow
-runs `./gradlew assembleDebug` on every push (no signing secrets needed for
-debug); a release build adds `KEYSTORE_B64`/`KEYSTORE_PASSWORD`/`KEY_ALIAS`
-repository secrets.
+The game is plain static files, so packaging is: `index.html` + `css/` + `js/`
+copied into an Android `assets/` folder behind a thin WebView shell
+(`android/app/src/main/java/com/petalpop/game/MainActivity.kt`, ~130 lines, no
+dependencies). The shell serves those assets over a fake `https://` origin
+because ES modules and `localStorage` are blocked on `file://`, keeps the screen
+awake, and forwards the hardware back button to `window.PetalPop.back()`.
+
+`.github/workflows/apk.yml` builds it on every push (`assembleDebug`, no signing
+secrets needed — **Actions → APK → Artifacts** has the APK, ~870 KB). Pushing a
+`v*` tag additionally publishes a GitHub Release with the APK attached; for a
+properly signed release, add the `KEYSTORE_B64`, `KEYSTORE_PASSWORD`,
+`KEY_ALIAS` and `KEY_PASSWORD` repository secrets and the same workflow signs it.
