@@ -1,0 +1,81 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+/* The web game lives at the repository root (index.html, css/, js/). Copy only
+ * those into the APK assets on every build, so there is exactly one source of
+ * truth and no duplicated files in git. */
+def webRoot = rootDir.parentFile
+def generatedAssets = layout.buildDirectory.dir('generated/assets').get().asFile
+
+tasks.register('syncGameAssets', Sync) {
+    from(webRoot) {
+        include 'index.html'
+        include 'css/**'
+        include 'js/**'
+    }
+    into generatedAssets
+}
+
+android {
+    namespace 'com.petalpop.game'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.petalpop.game'
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName '1.0.0'
+    }
+
+    sourceSets {
+        main {
+            assets.srcDir generatedAssets
+        }
+    }
+
+    signingConfigs {
+        // CI decodes android/release.keystore from the KEYSTORE_B64 secret;
+        // without it the block is skipped and release falls back to debug keys.
+        if (System.getenv('KEYSTORE_B64')) {
+            release {
+                storeFile rootProject.file('release.keystore')
+                storePassword System.getenv('KEYSTORE_PASSWORD')
+                keyAlias System.getenv('KEY_ALIAS')
+                keyPassword System.getenv('KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            // No signing secrets required: CI produces an installable APK.
+            // Swap in a real release signingConfig via KEYSTORE_B64 secrets.
+            minifyEnabled false
+            signingConfig signingConfigs.findByName('release') ?: signingConfigs.debug
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+        debug {
+            applicationIdSuffix '.debug'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+}
+
+tasks.named('preBuild') {
+    dependsOn 'syncGameAssets'
+}
+
+dependencies {
+    // Deliberately empty: the shell is plain framework WebView + Kotlin stdlib,
+    // so the APK stays tiny and the build has nothing to resolve beyond AGP.
+}

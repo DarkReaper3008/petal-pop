@@ -1,0 +1,359 @@
+/* ============================================================================
+   js/main.js — bootstrap, the single requestAnimationFrame loop, the world
+   map interaction, and the level lifecycle that glues board.js ↔ screens.js.
+   ========================================================================== */
+
+import { $, clamp } from './core/util.js';
+import { audio } from './core/audio.js';
+import * as ST from './game/state.js';
+import { levelDef, starsForScore, drawMap, nodePos, mapHeight, setMapStars } from './game/levels.js';
+import { Board } from './game/board.js';
+import { showInterstitial } from './game/ads.js';
+import {
+  initUI, closeScreens, toast, openLevelIntro, openResult, openPause,
+  refreshTopbar, refreshHud, refreshBoosters, setArmed, setChrome, openShop,
+} from './ui/screens.js';
+
+const TOTAL_LEVELS = 60;
+
+/* ── canvas ─────────────────────────────────────────────────────────────── */
+const canvas = $('#stage');
+const ctx = canvas.getContext('2d', { alpha: false });
+let W = 0, H = 0, DPR = 1;
+
+function resize() {
+  DPR = Math.min(2, window.devicePixelRatio || 1);
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = Math.round(W * DPR);
+  canvas.height = Math.round(H * DPR);
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  if (board) board.layout(W, H);
+  clampScroll();
+}
+window.addEventListener('resize', resize);
+window.addEventListener('orientationchange', () => setTimeout(resize, 200));
+
+/* ── app mode ───────────────────────────────────────────────────────────── */
+let mode = 'map';
+let board = null;
+let def = null;
+let time = 0;
+
+/* ── map scrolling ──────────────────────────────────────────────────────── */
+let scroll = 0;
+let scrollVel = 0;
+let dragging = false;
+let dragStartY = 0, dragStartScroll = 0, lastY = 0, lastT = 0, moved = 0;
+
+const maxScroll = () => Math.max(0, mapHeight(TOTAL_LEVELS, W) - H);
+function clampScroll() { scroll = clamp(scroll, 0, maxScroll()); }
+
+function scrollToLevel(n, instant = false) {
+  const p = nodePos(Math.max(0, n - 1), W);
+  const target = clamp(p.y - H * 0.45, 0, maxScroll());
+  if (instant) { scroll = target; scrollVel = 0; }
+  else scrollVel = (target - scroll) * 6;
+}
+
+/* ── map input ──────────────────────────────────────────────────────────── */
+function mapPointerDown(e) {
+  dragging = true; moved = 0;
+  dragStartY = lastY = e.clientY;
+  dragStartScroll = scroll;
+  lastT = performance.now();
+  scrollVel = 0;
+}
+function mapPointerMove(e) {
+  if (!dragging) return;
+  const dy = e.clientY - dragStartY;
+  moved = Math.max(moved, Math.abs(dy));
+  scroll = clamp(dragStartScroll - dy, 0, maxScroll());
+  const now = performance.now();
+  const dt = Math.max(1, now - lastT);
+  scrollVel = ((lastY - e.clientY) / dt) * 16;
+  lastY = e.clientY; lastT = now;
+}
+function mapPointerUp(e) {
+  if (!dragging) return;
+  dragging = false;
+  if (moved > 10) return;                       // it was a scroll, not a tap
+
+  const x = e.clientX, y = e.clientY + scroll;
+  for (let i = 0; i < TOTAL_LEVELS; i++) {
+    const p = nodePos(i, W);
+    if (Math.hypot(p.x - x, p.y - y) < 52) {
+      const n = i + 1;
+      audio.init();
+      if (n <= ST.S.level) {
+        audio.sfx('click');
+        def = levelDef(n);
+        openLevelIntro(def);
+      } else {
+        audio.sfx('nope');
+        toast(`Overgrown! Clear level ${n - 1} first 🌿`, 2400);
+      }
+      return;
+    }
+  }
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  audio.init();
+  if (mode === 'level' && board) board.down(e.clientX, e.clientY);
+  else mapPointerDown(e);
+  canvas.setPointerCapture?.(e.pointerId);
+});
+canvas.addEventListener('pointermove', (e) => { if (mode === 'map') mapPointerMove(e); });
+canvas.addEventListener('pointerup', (e) => {
+  if (mode === 'level' && board) board.up(e.clientX, e.clientY);
+  else mapPointerUp(e);
+});
+canvas.addEventListener('pointercancel', () => { dragging = false; });
+
+/* ── level lifecycle ────────────────────────────────────────────────────── */
+function hud() {
+  if (!board || !def) return;          // hooks can fire during construction
+  refreshHud({
+    level: def.n,
+    score: board.score,
+    target: def.target,
+    moves: board.moves,
+    star2: def.star2,
+    star3: def.star3,
+  });
+}
+
+function beginLevel(n) {
+  def = levelDef(n);
+  mode = 'level';
+  closeScreens();
+  setChrome('level');
+  board = new Board({
+    ctx,
+    def,
+    hooks: {
+      onScore: hud,
+      onMoves: hud,
+      onBooster: () => { refreshBoosters(); hud(); },
+      onArmed: (kind) => setArmed(kind),
+      onNeedBooster: (kind) => toast('None left — grab one in the Shop'),
+      onWin: (score) => setTimeout(() => finishLevel(true, score), 700),
+      onLose: (score) => setTimeout(() => finishLevel(false, score), 650),
+    },
+  });
+  board.layout(W, H);
+  refreshBoosters();
+  setArmed(null);
+  hud();
+  audio.sfx('open');
+}
+
+function finishLevel(win, score) {
+  const stars = win ? starsForScore(score, def) : 0;
+  let reward = 0;
+  if (win) {
+    const res = ST.completeLevel(def.n, score, stars, def);
+    reward = res.reward;
+  } else {
+    ST.failLevel(def.n);
+    if (ST.lives() > 0) ST.loseLife();
+  }
+  refreshTopbar();
+
+  openResult({
+    win, score, stars, reward, def,
+    best: ST.bestFor(def.n),
+  });
+
+  // 80/20: interstitial after every level outcome (cooldown lives in ads.js)
+  if (win) audio.sfx('star');
+  showInterstitial();
+}
+
+/* ── callbacks handed to the UI ─────────────────────────────────────────── */
+const app = {
+  startLevel() {
+    if (ST.lives() <= 0) {
+      toast('No lives left — watch an ad to get one');
+      openShop('lives');
+      return;
+    }
+    beginLevel(def ? def.n : ST.S.level);
+  },
+  nextLevel() {
+    const next = Math.min(TOTAL_LEVELS, def.n + 1);
+    if (next > ST.S.level) { app.backToMap(); return; }
+    beginLevel(next);
+  },
+  retryLevel() {
+    if (ST.lives() <= 0) { toast('No lives left'); openShop('lives'); return; }
+    beginLevel(def.n);
+  },
+  continueAfterAd() {
+    // rewarded ad on the fail screen: +5 moves, keep playing
+    closeScreens();
+    setChrome('level');
+    mode = 'level';
+    board.revive(5);
+    refreshBoosters();
+    hud();
+    toast('+5 moves — keep going!');
+  },
+  backToMap() {
+    mode = 'map';
+    board = null;
+    def = null;
+    closeScreens();
+    setChrome('map');
+    refreshTopbar();
+    scrollToLevel(ST.S.level);
+    audio.sfx('close');
+  },
+  pause(on) { if (board) board.paused = on; },
+  restartLevel() { beginLevel(def.n); },
+  quitToMap() {
+    if (board && board.score > 0) {
+      if (ST.lives() > 0) ST.loseLife();
+      toast('Level abandoned — 1 life lost');
+    }
+    app.backToMap();
+  },
+  canQuitSafely() { return !board || board.score === 0; },
+  useBooster(kind) { board?.useBooster(kind); },
+  onOverlayClosed() { if (mode === 'level' && board) board.paused = false; },
+  onReset() {
+    mode = 'map'; board = null; def = null;
+    setChrome('map');
+    scrollToLevel(ST.S.level, true);
+    refreshTopbar();
+    closeScreens();
+  },
+};
+
+/* ── main loop ──────────────────────────────────────────────────────────── */
+let last = performance.now();
+let lifeAcc = 0;
+let hudAcc = 0;
+
+function frame(now) {
+  window.__ppFrame = (window.__ppFrame || 0) + 1;
+  try {
+    frameInner(now);
+  } catch (err) {
+    window.__ppErr = String(err && err.stack || err);
+    throw err;
+  }
+}
+
+function frameInner(now) {
+  const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+  last = now;
+  time += dt;
+
+  if (mode === 'level' && board) {
+    board.update(dt);
+    board.draw();
+  } else {
+    // map inertia
+    if (!dragging && Math.abs(scrollVel) > 0.05) {
+      scroll = clamp(scroll + scrollVel, 0, maxScroll());
+      scrollVel *= 0.92;
+    }
+    drawMap(ctx, W, H, scroll, ST.S.level, TOTAL_LEVELS, time);
+  }
+
+  // passive life regen + clock display
+  lifeAcc += dt;
+  if (lifeAcc >= 0.5) {
+    const gained = ST.tickLives(lifeAcc * 1000);
+    lifeAcc = 0;
+    if (gained) { audio.sfx('heart'); toast('+1 life'); }
+    if (mode === 'map') refreshTopbar();
+  }
+  hudAcc += dt;
+  if (hudAcc >= 1) { hudAcc = 0; if (mode === 'map') refreshTopbar(); }
+
+  requestAnimationFrame(frame);
+}
+
+/* ── frame driver ─────────────────────────────────────────────────────────
+   requestAnimationFrame is the clock, but some embedded WebViews only fire
+   it while the tab is actually painting. If that never happens the interval
+   below takes over — it skips any tick where rAF has just run, so the two
+   never draw at the same time. */
+let lastRafAt = 0;
+function drive() {
+  lastRafAt = performance.now();
+  frame(lastRafAt);
+  requestAnimationFrame(drive);
+}
+requestAnimationFrame(drive);
+setInterval(() => {
+  if (document.hidden) return;                  // rAF is paused when hidden too
+  const now = performance.now();
+  if (now - lastRafAt > 120) frame(now);
+}, 16);
+
+/* ── boot ───────────────────────────────────────────────────────────────── */
+function boot() {
+  window.__pp_haptics = ST.S.settings.haptics;
+  setMapStars((n) => ST.starsFor(n));
+
+  initUI(app);
+  resize();
+  setChrome('map');
+  refreshTopbar();
+  scrollToLevel(ST.S.level, true);
+
+  ST.S.stats.sessions++;
+  ST.save();
+}
+
+/* First gesture unlocks Web Audio (browser autoplay policy). */
+window.addEventListener('pointerdown', function once() {
+  audio.init();
+  audio.setSfx(ST.S.settings.sound);
+  audio.setMusic(ST.S.settings.music);
+  window.removeEventListener('pointerdown', once);
+}, { once: true });
+
+/* Pause everything when the app goes to the background. */
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { audio.suspend(); ST.save(); }
+  else { audio.resume(); last = performance.now(); }
+});
+
+/* Android back button hook — the native shell calls window.PetalPop.back(). */
+window.PetalPop = {
+  /**
+   * Hardware-back handler, called by the Android shell (MainActivity.kt).
+   * @returns {boolean} true when the press was consumed (a screen closed or
+   *                    the level paused), false when the app should exit.
+   */
+  back() {
+    const open = document.querySelector('.screen:not(.hidden)');
+    if (open) {
+      if (open.id === 'ad') return true;          // never leave mid-ad
+      closeScreens();
+      if (mode === 'level') app.pause(false);
+      return true;
+    }
+    if (mode === 'level') { openPause(); app.pause(true); return true; }
+    return false;
+  },
+  version: '1.0.0',
+  /** Test/debug surface — used by test/run.mjs, harmless in production. */
+  debug: {
+    app,
+    get board() { return board; },
+    get mode() { return mode; },
+    get def() { return def; },
+    get scroll() { return scroll; },
+    start(n) { beginLevel(n || ST.S.level); },
+  },
+};
+
+boot();

@@ -1,0 +1,11 @@
+{
+  "name": "petal-pop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Petal Pop — pastel nature match-3. No game engine, no asset files: all art and audio generated in code.",
+  "type": "module",
+  "scripts": {
+    "test": "node test/run.mjs",
+    "serve": "node test/serve.mjs"
+  }
+}

@@ -1,0 +1,200 @@
+/* ============================================================================
+   js/core/audio.js — every sound is synthesized at runtime with the Web Audio
+   API. No audio files ship with the game (zero bytes of assets).
+   ========================================================================== */
+
+import { clamp } from './util.js';
+
+class AudioEngine {
+  constructor() {
+    this.ctx = null;
+    this.master = null;
+    this.sfxBus = null;
+    this.musicBus = null;
+    this.sfxOn = true;
+    this.musicOn = true;
+    this.noiseBuf = null;
+    this._timer = null;
+    this._nextNote = 0;
+    this._step = 0;
+    this._started = false;
+  }
+
+  /** Must be called from a user gesture (browser autoplay policy). */
+  init() {
+    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    this.ctx = new AC();
+    this.master = this.ctx.createGain();
+    this.master.gain.value = 0.9;
+    this.master.connect(this.ctx.destination);
+
+    this.sfxBus = this.ctx.createGain();
+    this.sfxBus.gain.value = this.sfxOn ? 0.85 : 0;
+    this.sfxBus.connect(this.master);
+
+    this.musicBus = this.ctx.createGain();
+    this.musicBus.gain.value = this.musicOn ? 0.24 : 0;
+    this.musicBus.connect(this.master);
+
+    // one-shot noise buffer reused by every percussive sound
+    const len = this.ctx.sampleRate * 1;
+    this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const d = this.noiseBuf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+
+    if (this.musicOn) this.startMusic();
+  }
+
+  setSfx(on)  { this.sfxOn = on; if (this.sfxBus) this.sfxBus.gain.value = on ? 0.85 : 0; }
+  setMusic(on) {
+    this.musicOn = on;
+    if (!this.musicBus) return;
+    this.musicBus.gain.value = on ? 0.24 : 0;
+    if (on) this.startMusic(); else this.stopMusic();
+  }
+
+  /* ── primitives ──────────────────────────────────────────────────────── */
+  tone({ f = 440, to = null, dur = .15, type = 'sine', gain = .5, when = 0, bus = null }) {
+    if (!this.ctx) return;
+    const t0 = this.ctx.currentTime + when;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(f, t0);
+    if (to) osc.frequency.exponentialRampToValueAtTime(Math.max(20, to), t0 + dur);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), t0 + Math.min(0.02, dur * .2));
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    osc.connect(g); g.connect(bus || this.sfxBus);
+    osc.start(t0); osc.stop(t0 + dur + .03);
+  }
+
+  noise({ dur = .18, gain = .4, f = 1200, q = 1, when = 0, bus = null }) {
+    if (!this.ctx || !this.noiseBuf) return;
+    const t0 = this.ctx.currentTime + when;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    const flt = this.ctx.createBiquadFilter();
+    flt.type = 'bandpass'; flt.frequency.value = f; flt.Q.value = q;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(gain, t0);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    src.connect(flt); flt.connect(g); g.connect(bus || this.sfxBus);
+    src.start(t0); src.stop(t0 + dur + .02);
+  }
+
+  /* ── game sounds ─────────────────────────────────────────────────────── */
+  sfx(name) {
+    if (!this.ctx || !this.sfxOn) return;
+    switch (name) {
+      case 'tap':
+        this.tone({ f: 720, to: 940, dur: .07, type: 'triangle', gain: .28 }); break;
+      case 'swap':
+        this.tone({ f: 420, to: 660, dur: .10, type: 'triangle', gain: .32 }); break;
+      case 'nope':
+        this.tone({ f: 210, to: 150, dur: .14, type: 'sawtooth', gain: .20 });
+        this.tone({ f: 180, to: 120, dur: .14, type: 'sawtooth', gain: .16, when: .07 }); break;
+      case 'pop':
+        this.noise({ dur: .16, gain: .30, f: 2000 + Math.random() * 900, q: 1.4 });
+        this.tone({ f: 520 + Math.random() * 180, to: 900, dur: .10, type: 'triangle', gain: .18 }); break;
+      case 'coin':
+        this.tone({ f: 1180, dur: .06, type: 'square', gain: .16 });
+        this.tone({ f: 1560, dur: .12, type: 'square', gain: .14, when: .06 }); break;
+      case 'heart':
+        this.tone({ f: 520, to: 780, dur: .12, type: 'sine', gain: .30 });
+        this.tone({ f: 780, to: 1040, dur: .16, type: 'sine', gain: .24, when: .10 }); break;
+      case 'click':
+        this.tone({ f: 900, to: 1200, dur: .05, type: 'triangle', gain: .22 }); break;
+      case 'open':
+        this.tone({ f: 500, to: 900, dur: .16, type: 'sine', gain: .26 }); break;
+      case 'close':
+        this.tone({ f: 900, to: 520, dur: .14, type: 'sine', gain: .22 }); break;
+      case 'hammer':
+        this.noise({ dur: .22, gain: .5, f: 700, q: .8 });
+        this.tone({ f: 180, to: 70, dur: .22, type: 'square', gain: .30 }); break;
+      case 'shuffle':
+        for (let i = 0; i < 6; i++) this.tone({ f: 500 + i * 90, dur: .06, type: 'triangle', gain: .16, when: i * .035 }); break;
+      case 'boost':
+        for (let i = 0; i < 3; i++) this.tone({ f: 660 * (1 + i * .34), dur: .14, type: 'sine', gain: .24, when: i * .07 }); break;
+      case 'star':
+        this.tone({ f: 1560, dur: .30, type: 'sine', gain: .24 });
+        this.tone({ f: 2080, dur: .34, type: 'sine', gain: .16, when: .05 }); break;
+      case 'win': {
+        const seq = [523, 659, 784, 1046, 1318];
+        seq.forEach((f, i) => this.tone({ f, dur: .30, type: 'triangle', gain: .26, when: i * .11 }));
+        this.noise({ dur: .5, gain: .12, f: 5200, q: .6, when: .1 });
+        break;
+      }
+      case 'lose': {
+        const seq = [440, 392, 330, 262];
+        seq.forEach((f, i) => this.tone({ f, dur: .30, type: 'sine', gain: .24, when: i * .14 }));
+        break;
+      }
+      case 'ad':
+        for (let i = 0; i < 5; i++) this.tone({ f: 640 + i * 130, dur: .09, type: 'triangle', gain: .18, when: i * .07 }); break;
+      case 'chain': {
+        // pitch rises with the cascade depth — the classic match-3 reward
+        const scale = [0, 2, 4, 7, 9, 11, 12, 14, 16, 19];
+        const semi = scale[clamp(arguments.length ? this._chain || 1 : 1, 0, scale.length - 1)];
+        const base = 392 * Math.pow(2, semi / 12);
+        this.tone({ f: base, to: base * 1.5, dur: .22, type: 'triangle', gain: .30 });
+        this.tone({ f: base * 2, dur: .16, type: 'sine', gain: .14, when: .03 });
+        break;
+      }
+      default: break;
+    }
+  }
+
+  /** Play a match chime pitched by cascade depth (1 = first clear). */
+  chain(depth) {
+    this._chain = clamp(depth, 1, 10);
+    this.sfx('chain');
+  }
+
+  /* ── music: a soft 4-chord meadow loop, scheduled with lookahead ─────── */
+  startMusic() {
+    if (!this.ctx || this._timer) return;
+    this._nextNote = this.ctx.currentTime + .1;
+    this._step = 0;
+    this._timer = setInterval(() => this._schedule(), 40);
+  }
+
+  stopMusic() {
+    if (this._timer) { clearInterval(this._timer); this._timer = null; }
+  }
+
+  _schedule() {
+    if (!this.ctx) return;
+    const bpm = 76, beat = 60 / bpm, eighth = beat / 2;
+    while (this._nextNote < this.ctx.currentTime + .25) {
+      const s = this._step;
+      const bar = Math.floor(s / 8) % 4;
+      const chord = [[261.6, 329.6, 392.0], [220.0, 261.6, 329.6], [174.6, 220.0, 261.6], [196.0, 246.9, 293.7]][bar];
+      const when = this._nextNote - this.ctx.currentTime;
+
+      // pad on the downbeat of each bar
+      if (s % 8 === 0) {
+        chord.forEach((f) => this.tone({ f, dur: eighth * 7.4, type: 'sine', gain: .10, when, bus: this.musicBus }));
+        this.tone({ f: chord[0] / 2, dur: eighth * 7.4, type: 'triangle', gain: .07, when, bus: this.musicBus });
+      }
+      // gentle pentatonic plucks
+      const melody = [0, 2, 4, 7, 9, 12, 9, 7];
+      if (s % 2 === 0) {
+        const semi = melody[(s / 2 + bar) % melody.length];
+        this.tone({ f: 523.25 * Math.pow(2, semi / 12), dur: .5, type: 'triangle', gain: .075, when, bus: this.musicBus });
+      }
+      // soft shaker
+      if (s % 4 === 2) this.noise({ dur: .05, gain: .035, f: 6500, q: .7, when, bus: this.musicBus });
+
+      this._nextNote += eighth;
+      this._step++;
+    }
+  }
+
+  suspend() { if (this.ctx && this.ctx.state === 'running') this.ctx.suspend(); }
+  resume()  { if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume(); }
+}
+
+export const audio = new AudioEngine();

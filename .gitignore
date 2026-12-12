@@ -1,0 +1,16 @@
+# Gradle / Android
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/release.keystore
+*.keystore
+*.jks
+
+# Node / tooling
+node_modules/
+npm-debug.log*
+.DS_Store
+
+# Local scratch
+*.log

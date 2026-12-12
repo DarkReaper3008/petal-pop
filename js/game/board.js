@@ -1,0 +1,646 @@
+/* ============================================================================
+   js/game/board.js — the match-3 engine: grid, input, swaps, cascade
+   resolution, gravity, obstacles, boosters, particles and juice.
+
+   State machine (phase):
+     idle  → waiting for the player
+     swap  → two tiles animated toward each other, then validated
+     back  → invalid swap returning home (costs nothing)
+     clear → matched tiles popping
+     fall  → gravity + refill running
+     done  → level won or lost
+   ========================================================================== */
+
+import { COLS, ROWS, tileValue } from './levels.js';
+import { TILES, TILE_KEYS, tileArt, blockArt, paintLeaf, PAL } from '../gfx/sprites.js';
+import { clamp, lerp, rnd, roundRect, rgba, haptic } from '../core/util.js';
+import { audio } from '../core/audio.js';
+import { boosterCount, useBooster } from './state.js';
+
+let UID = 0;
+const key = (r, c) => r * COLS + c;
+const adjacent = (a, b) => Math.abs(a.r - b.r) + Math.abs(a.c - b.c) === 1;
+
+export class Board {
+  constructor({ ctx, def, hooks }) {
+    this.ctx = ctx;
+    this.def = def;
+    this.hooks = hooks || {};
+    this.w = 0; this.h = 0;
+    this.t = 0;
+    this.paused = false;
+    this.reset(def);
+  }
+
+  /* ── construction ─────────────────────────────────────────────────────── */
+  reset(def) {
+    this.def = def || this.def;
+    this.grid = Array.from({ length: ROWS }, () => new Array(COLS).fill(null));
+    this.blocks = Array.from({ length: ROWS }, () => new Array(COLS).fill(0));
+    for (const b of this.def.blocks) {
+      if (b.r >= 0 && b.r < ROWS && b.c >= 0 && b.c < COLS) this.blocks[b.r][b.c] = b.hp;
+    }
+    this.score = 0;
+    this.moves = this.def.moves;
+    this.val = tileValue(this.def.n);      // points per petal at this level
+    this.chain = 0;
+    this.chainBest = 0;
+    this.phase = 'idle';
+    this.pt = 0;
+    this.sel = null;
+    this.press = null;
+    this.armed = null;          // booster waiting for a target tile
+    this.idleT = 0;
+    this.hint = null;
+    this.shake = 0;
+    this.particles = [];
+    this.floats = [];
+    this.banner = null;
+    this.spawnInitial();
+    this.hooks.onScore?.(this.score);
+    this.hooks.onMoves?.(this.moves);
+  }
+
+  layout(w, h) {
+    this.w = w; this.h = h;
+    const topPad = 96, bottomPad = 104;
+    const availH = Math.max(200, h - topPad - bottomPad);
+    const cell = Math.floor(Math.min((w - 20) / COLS, availH / ROWS));
+    this.cell = cell;
+    this.ox = Math.round((w - cell * COLS) / 2);
+    this.oy = Math.round(topPad + (availH - cell * ROWS) / 2);
+  }
+
+  /* ── helpers ──────────────────────────────────────────────────────────── */
+  tileAt(r, c) {
+    if (r < 0 || r >= ROWS || c < 0 || c >= COLS) return null;
+    return this.grid[r][c];
+  }
+  cellAt(px, py) {
+    const c = Math.floor((px - this.ox) / this.cell);
+    const r = Math.floor((py - this.oy) / this.cell);
+    if (r < 0 || r >= ROWS || c < 0 || c >= COLS) return null;
+    return { r, c };
+  }
+  centerOf(r, c) {
+    return { x: this.ox + (c + 0.5) * this.cell, y: this.oy + (r + 0.5) * this.cell };
+  }
+  pickType(types) {
+    const bag = TILE_KEYS.slice(0, types);
+    return bag[(Math.random() * bag.length) | 0];
+  }
+
+  /* ── board generation ─────────────────────────────────────────────────── */
+  spawnInitial() {
+    for (let attempt = 0; attempt < 30; attempt++) {
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          if (this.blocks[r][c]) { this.grid[r][c] = null; continue; }
+          let type;
+          let guard = 0;
+          do {
+            type = this.pickType(this.def.types);
+            guard++;
+          } while (
+            guard < 24 &&
+            ((c >= 2 && this.grid[r][c - 1]?.type === type && this.grid[r][c - 2]?.type === type) ||
+             (r >= 2 && this.grid[r - 1][c]?.type === type && this.grid[r - 2][c]?.type === type))
+          );
+          const t = this.mkTile(type, r, c);
+          t.py = r; t.px = c;
+          this.grid[r][c] = t;
+        }
+      }
+      if (this.findMoves().length) return;
+    }
+  }
+
+  mkTile(type, r, c) {
+    return { id: ++UID, type, r, c, px: c, py: r, cleared: false, pop: 0, scale: 1, alpha: 1 };
+  }
+
+  /* ── match detection ──────────────────────────────────────────────────── */
+  findMatches() {
+    const out = new Set();
+    // horizontal
+    for (let r = 0; r < ROWS; r++) {
+      let start = 0;
+      for (let c = 1; c <= COLS; c++) {
+        const a = this.tileAt(r, c - 1);
+        const b = c < COLS ? this.tileAt(r, c) : null;
+        const same = a && b && !a.cleared && !b.cleared && a.type === b.type;
+        if (!same) {
+          if (c - start >= 3) for (let k = start; k < c; k++) out.add(key(r, k));
+          start = c;
+        }
+      }
+    }
+    // vertical
+    for (let c = 0; c < COLS; c++) {
+      let start = 0;
+      for (let r = 1; r <= ROWS; r++) {
+        const a = this.tileAt(r - 1, c);
+        const b = r < ROWS ? this.tileAt(r, c) : null;
+        const same = a && b && !a.cleared && !b.cleared && a.type === b.type;
+        if (!same) {
+          if (r - start >= 3) for (let k = start; k < r; k++) out.add(key(k, c));
+          start = r;
+        }
+      }
+    }
+    return out;
+  }
+
+  /** All legal first moves (used for hints and dead-board detection). */
+  findMoves() {
+    const moves = [];
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const a = this.grid[r][c];
+        if (!a) continue;
+        for (const [dr, dc] of [[0, 1], [1, 0]]) {
+          const r2 = r + dr, c2 = c + dc;
+          if (r2 >= ROWS || c2 >= COLS) continue;
+          const b = this.grid[r2][c2];
+          if (!b) continue;
+          this.swapCells(a, b);
+          const ok = this.findMatches().size > 0;
+          this.swapCells(a, b);
+          if (ok) moves.push([{ r, c }, { r: r2, c: c2 }]);
+        }
+      }
+    }
+    return moves;
+  }
+
+  swapCells(a, b) {
+    const ar = a.r, ac = a.c;
+    this.grid[ar][ac] = b;
+    this.grid[b.r][b.c] = a;
+    a.r = b.r; a.c = b.c;
+    b.r = ar; b.c = ac;
+  }
+
+  /* ── input ────────────────────────────────────────────────────────────── */
+  down(px, py) {
+    if (this.paused || this.phase !== 'idle') return;
+    this.press = this.cellAt(px, py);
+  }
+
+  up(px, py) {
+    if (this.paused) return;
+    const end = this.cellAt(px, py);
+    const start = this.press;
+    this.press = null;
+    if (!end || this.phase !== 'idle') return;
+    if (start && (start.r !== end.r || start.c !== end.c) && adjacent(start, end)) {
+      this.trySwap(start, end);
+      return;
+    }
+    this.tap(end);
+  }
+
+  tap(cell) {
+    if (this.phase !== 'idle') return;
+    const tile = this.grid[cell.r][cell.c];
+
+    // ── a booster is armed: apply it to this cell ────────────────────────
+    if (this.armed) {
+      if (!tile) { audio.sfx('nope'); return; }
+      if (this.armed === 'hammer') {
+        if (!useBooster('hammer')) { this.armed = null; return; }
+        this.armed = null;
+        audio.sfx('hammer');
+        haptic(30);
+        this.banner = { text: 'Petal Hammer!', t: 0 };
+        this.beginClear([cell], 1);
+      } else if (this.armed === 'rake') {
+        if (!useBooster('rake')) { this.armed = null; return; }
+        this.armed = null;
+        audio.sfx('boost');
+        haptic(30);
+        this.banner = { text: 'Rainbow Rake!', t: 0 };
+        const cells = [];
+        for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+          const t = this.grid[r][c];
+          if (t && t.type === tile.type) cells.push({ r, c });
+        }
+        this.beginClear(cells, 1);
+      }
+      this.hooks.onBooster?.();
+      this.hint = null; this.idleT = 0;
+      return;
+    }
+
+    // ── plain selection ──────────────────────────────────────────────────
+    if (!tile) { this.sel = null; audio.sfx('tap'); return; }
+    if (!this.sel) { this.sel = cell; audio.sfx('tap'); haptic(8); return; }
+    if (this.sel.r === cell.r && this.sel.c === cell.c) { this.sel = null; audio.sfx('tap'); return; }
+    if (adjacent(this.sel, cell)) { this.trySwap(this.sel, cell); return; }
+    this.sel = cell; audio.sfx('tap');
+  }
+
+  trySwap(a, b) {
+    const ta = this.grid[a.r][a.c], tb = this.grid[b.r][b.c];
+    if (!ta || !tb) { audio.sfx('nope'); return; }
+    this.sel = null;
+    this.hint = null; this.idleT = 0;
+    this.swapCells(ta, tb);
+    this.pair = [ta, tb];
+    this.phase = 'swap';
+    this.pt = 0;
+    audio.sfx('swap');
+  }
+
+  /* ── resolution ───────────────────────────────────────────────────────── */
+  resolveSwap() {
+    const matches = this.findMatches();
+    if (!matches.size) {
+      const [a, b] = this.pair;
+      this.swapCells(a, b);              // put them back
+      this.phase = 'back';
+      this.pt = 0;
+      audio.sfx('nope');
+      haptic(18);
+      return;
+    }
+    this.moves--;
+    this.hooks.onMoves?.(this.moves);
+    this.chain = 1;
+    this.beginClearFromSet(matches);
+  }
+
+  beginClearFromSet(set) {
+    const cells = [];
+    for (const k of set) cells.push({ r: Math.floor(k / COLS), c: k % COLS });
+    this.beginClear(cells, this.chain);
+  }
+
+  /** Mark cells for removal and start the pop phase. */
+  beginClear(cells, chain) {
+    const live = cells.filter(({ r, c }) => this.grid[r][c] && !this.grid[r][c].cleared);
+    if (!live.length) { this.phase = 'idle'; return; }
+
+    const mult = 1 + (chain - 1) * 0.5;
+    let gained = 0;
+    for (const { r, c } of live) {
+      const t = this.grid[r][c];
+      t.cleared = true; t.pop = 0;
+      gained += Math.round(this.val * mult);
+      this.burst(r, c, t.type);
+    }
+    // damaging adjacent mossy stones
+    for (const { r, c } of live) {
+      for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const r2 = r + dr, c2 = c + dc;
+        if (r2 < 0 || r2 >= ROWS || c2 < 0 || c2 >= COLS) continue;
+        if (this.blocks[r2][c2] > 0) {
+          this.blocks[r2][c2]--;
+          gained += Math.round(this.val * 0.4);
+          if (this.blocks[r2][c2] === 0) {
+            this.burst(r2, c2, null);
+            audio.sfx('pop');
+          }
+        }
+      }
+    }
+
+    this.score += gained;
+    this.chainBest = Math.max(this.chainBest, chain);
+    this.hooks.onScore?.(this.score);
+    this.addFloat(this.centerOf(live[0].r, live[0].c), `+${gained}`, chain > 1 ? PAL.sun : '#ffffff');
+
+    if (chain > 1) {
+      this.banner = { text: chain >= 4 ? `Garden Cascade ×${chain}!` : `Cascade ×${chain}`, t: 0 };
+      this.shake = Math.min(9, 3 + chain);
+      audio.chain(chain);
+      haptic(15 + chain * 5);
+    } else {
+      audio.sfx('pop');
+    }
+
+    this.phase = 'clear';
+    this.pt = 0;
+  }
+
+  removeCleared() {
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+      const t = this.grid[r][c];
+      if (t && t.cleared) this.grid[r][c] = null;
+    }
+  }
+
+  /** Column-wise gravity with obstacle-aware segments + refill from above. */
+  applyGravity() {
+    for (let c = 0; c < COLS; c++) {
+      let write = ROWS - 1;
+      for (let r = ROWS - 1; r >= 0; r--) {
+        if (this.blocks[r][c]) { write = r - 1; continue; }
+        const t = this.grid[r][c];
+        if (t) {
+          if (write !== r) {
+            this.grid[r][c] = null;
+            this.grid[write][c] = t;
+            t.r = write; t.c = c;
+          }
+          write--;
+        }
+      }
+      // spawn above the top for whatever is still empty
+      let spawnIndex = 0;
+      for (let r = write; r >= 0; r--) {
+        const type = this.pickType(this.def.types);
+        const t = this.mkTile(type, r, c);
+        t.px = c;
+        t.py = -(1 + spawnIndex++);
+        this.grid[r][c] = t;
+      }
+    }
+  }
+
+  shuffleBoard() {
+    const tiles = [];
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (this.grid[r][c]) tiles.push(this.grid[r][c]);
+    const types = tiles.map((t) => t.type);
+    for (let i = types.length - 1; i > 0; i--) {
+      const j = (Math.random() * (i + 1)) | 0;
+      [types[i], types[j]] = [types[j], types[i]];
+    }
+    tiles.forEach((t, i) => { t.type = types[i]; t.cleared = false; });
+    // guarantee the shuffled board actually has a move
+    for (let a = 0; a < 8 && !this.findMoves().length; a++) {
+      const m = tiles[(Math.random() * tiles.length) | 0];
+      const other = tiles[(Math.random() * tiles.length) | 0];
+      if (m && other && m !== other) { const tmp = m.type; m.type = other.type; other.type = tmp; }
+    }
+    this.banner = { text: 'Seed Toss!', t: 0 };
+    this.hint = null; this.idleT = 0;
+    if (this.findMatches().size) { this.chain = 1; this.beginClearFromSet(this.findMatches()); }
+  }
+
+  /* ── boosters ─────────────────────────────────────────────────────────── */
+  useBooster(kind) {
+    if (this.paused || this.phase !== 'idle') return false;
+    if (!boosterCount(kind)) { this.hooks.onNeedBooster?.(kind); return false; }
+
+    if (kind === 'moves') {
+      useBooster('moves');
+      this.moves += 5;
+      this.hooks.onMoves?.(this.moves);
+      this.banner = { text: '+5 Moves', t: 0 };
+      audio.sfx('boost'); haptic(20);
+      this.hooks.onBooster?.();
+      return true;
+    }
+    if (kind === 'shuffle') {
+      useBooster('shuffle');
+      audio.sfx('shuffle'); haptic(20);
+      this.shuffleBoard();
+      this.hooks.onBooster?.();
+      return true;
+    }
+    // hammer / rake need a target
+    this.armed = this.armed === kind ? null : kind;
+    audio.sfx('tap');
+    this.hooks.onArmed?.(this.armed);
+    return true;
+  }
+
+  /** Continue after a rewarded ad on the fail screen: +N moves, back to play. */
+  revive(extraMoves = 5) {
+    this.moves += extraMoves;
+    this.phase = 'idle';
+    this.pt = 0;
+    this.idleT = 0;
+    this.chain = 0;
+    this.hint = null;
+    this.sel = null;
+    this.banner = { text: `+${extraMoves} moves!`, t: 0 };
+    this.hooks.onMoves?.(this.moves);
+    audio.sfx('boost');
+  }
+
+  /* ── particles & floating text ────────────────────────────────────────── */
+  burst(r, c, type) {
+    const { x, y } = this.centerOf(r, c);
+    const color = type ? TILES[type].base : '#cfd8cd';
+    const deep = type ? TILES[type].deep : '#9fb0a4';
+    for (let i = 0; i < 7; i++) {
+      const a = rnd(0, Math.PI * 2), sp = rnd(70, 260);
+      this.particles.push({
+        x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 90,
+        rot: rnd(0, 6.28), vr: rnd(-9, 9),
+        size: rnd(4, 9), life: rnd(.5, .9), t: 0,
+        color: i % 3 === 0 ? deep : color,
+      });
+    }
+  }
+  addFloat(pos, text, color) {
+    this.floats.push({ x: pos.x, y: pos.y, vy: -46, t: 0, life: .95, text, color });
+  }
+
+  /* ── update ───────────────────────────────────────────────────────────── */
+  update(dt) {
+    if (this.paused) return;
+    this.t += dt;
+    dt = Math.min(dt, 0.05);
+
+    // visual position smoothing (swap + fall both use it)
+    const k = Math.min(1, dt * 16);
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+      const t = this.grid[r][c];
+      if (!t) continue;
+      t.px += (t.c - t.px) * k;
+      t.py += (t.r - t.py) * k;
+      if (Math.abs(t.c - t.px) < 0.004) t.px = t.c;
+      if (Math.abs(t.r - t.py) < 0.004) t.py = t.r;
+      if (t.cleared) { t.pop = Math.min(1, t.pop + dt * 4.2); t.alpha = 1 - t.pop; t.scale = 1 + t.pop * 0.55; }
+    }
+
+    if (this.phase !== 'idle') this.pt += dt;
+
+    switch (this.phase) {
+      case 'swap':
+        if (this.pt >= 0.19) this.resolveSwap();
+        break;
+      case 'back':
+        if (this.pt >= 0.19) { this.phase = 'idle'; this.idleT = 0; }
+        break;
+      case 'clear':
+        if (this.pt >= 0.26) {
+          this.removeCleared();
+          this.applyGravity();
+          this.phase = 'fall';
+          this.pt = 0;
+        }
+        break;
+      case 'fall':
+        if (this.pt >= 0.34) {
+          const matches = this.findMatches();
+          if (matches.size) {
+            this.chain++;
+            this.beginClearFromSet(matches);
+          } else {
+            this.chain = 0;
+            this.phase = 'idle';
+            this.idleT = 0;
+            if (!this.findMoves().length) {
+              this.banner = { text: 'No moves — shuffling!', t: 0 };
+              this.shuffleBoard();
+            }
+            this.checkEnd();
+          }
+        }
+        break;
+      default: break;
+    }
+
+    // idle → hint after a pause
+    if (this.phase === 'idle') {
+      this.idleT += dt;
+      if (this.idleT > 4.5 && !this.hint) {
+        const m = this.findMoves();
+        if (m.length) this.hint = m[(Math.random() * m.length) | 0];
+      }
+    }
+
+    // decay juice
+    this.shake = Math.max(0, this.shake - dt * 26);
+    if (this.banner) { this.banner.t += dt; if (this.banner.t > 1.25) this.banner = null; }
+    for (const p of this.particles) {
+      p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt;
+      p.vy += 620 * dt; p.vx *= 0.985; p.rot += p.vr * dt;
+    }
+    this.particles = this.particles.filter((p) => p.t < p.life);
+    for (const f of this.floats) { f.t += dt; f.y += f.vy * dt; f.vy *= 0.94; }
+    this.floats = this.floats.filter((f) => f.t < f.life);
+  }
+
+  checkEnd() {
+    if (this.phase === 'done') return;
+    if (this.score >= this.def.target) {
+      this.phase = 'done';
+      this.banner = { text: 'Level clear!', t: 0 };
+      audio.sfx('win');
+      this.hooks.onWin?.(this.score, this.chainBest);
+    } else if (this.moves <= 0) {
+      this.phase = 'done';
+      audio.sfx('lose');
+      this.hooks.onLose?.(this.score);
+    }
+  }
+
+  /* ── draw ─────────────────────────────────────────────────────────────── */
+  draw() {
+    const { ctx, cell, ox, oy } = this;
+    const bw = cell * COLS, bh = cell * ROWS;
+    ctx.save();
+    if (this.shake > 0) ctx.translate(rnd(-1, 1) * this.shake, rnd(-1, 1) * this.shake);
+
+    // board panel
+    ctx.fillStyle = 'rgba(255,255,255,.42)';
+    roundRect(ctx, ox - 12, oy - 12, bw + 24, bh + 24, 26); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 3;
+    roundRect(ctx, ox - 12, oy - 12, bw + 24, bh + 24, 26); ctx.stroke();
+
+    // cell tint checkerboard
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+      ctx.fillStyle = (r + c) % 2 ? 'rgba(255,255,255,.30)' : 'rgba(255,255,255,.14)';
+      roundRect(ctx, ox + c * cell + 3, oy + r * cell + 3, cell - 6, cell - 6, cell * .22);
+      ctx.fill();
+    }
+
+    // obstacles
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+      if (!this.blocks[r][c]) continue;
+      const art = blockArt(cell * .92, this.blocks[r][c]);
+      ctx.drawImage(art, ox + c * cell + cell * .04, oy + r * cell + cell * .04, cell * .92, cell * .92);
+    }
+
+    // hint glow
+    if (this.hint && this.phase === 'idle') {
+      const pulse = 0.45 + Math.sin(this.t * 5) * 0.25;
+      for (const cellPos of this.hint) {
+        ctx.strokeStyle = rgba('#f7c873', pulse);
+        ctx.lineWidth = 4;
+        roundRect(ctx, ox + cellPos.c * cell + 5, oy + cellPos.r * cell + 5, cell - 10, cell - 10, cell * .2);
+        ctx.stroke();
+      }
+    }
+
+    // selection
+    if (this.sel) {
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 5;
+      roundRect(ctx, ox + this.sel.c * cell + 5, oy + this.sel.r * cell + 5, cell - 10, cell - 10, cell * .2);
+      ctx.stroke();
+      ctx.strokeStyle = rgba(PAL.leafDeep, .8); ctx.lineWidth = 2;
+      roundRect(ctx, ox + this.sel.c * cell + 5, oy + this.sel.r * cell + 5, cell - 10, cell - 10, cell * .2);
+      ctx.stroke();
+    }
+
+    // armed-booster targeting ring
+    if (this.armed) {
+      const c = (Math.sin(this.t * 6) + 1) / 2;
+      ctx.strokeStyle = rgba('#f7c873', .5 + c * .4);
+      ctx.lineWidth = 4; ctx.setLineDash([10, 8]);
+      roundRect(ctx, ox - 6, oy - 6, bw + 12, bh + 12, 24);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // tiles
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+      const t = this.grid[r][c];
+      if (!t) continue;
+      const size = cell * .94;
+      const art = tileArt(t.type, Math.round(size));
+      const x = ox + (t.px + 0.5) * cell;
+      const y = oy + (t.py + 0.5) * cell;
+      const s = t.scale;
+      ctx.save();
+      ctx.globalAlpha = t.alpha;
+      ctx.translate(x, y);
+      if (s !== 1) ctx.scale(s, s);
+      ctx.drawImage(art, -size / 2, -size / 2, size, size);
+      ctx.restore();
+    }
+
+    // particles
+    for (const p of this.particles) {
+      paintLeaf(ctx, p.x, p.y, p.size, p.color, p.rot, 1 - p.t / p.life);
+    }
+
+    // floating score
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const f of this.floats) {
+      const a = 1 - f.t / f.life;
+      ctx.font = `900 ${Math.round(cell * .34)}px ui-rounded, system-ui, sans-serif`;
+      ctx.lineWidth = 5; ctx.strokeStyle = `rgba(60,80,70,${a * .7})`;
+      ctx.strokeText(f.text, f.x, f.y);
+      ctx.fillStyle = f.color;
+      ctx.globalAlpha = a;
+      ctx.fillText(f.text, f.x, f.y);
+      ctx.globalAlpha = 1;
+    }
+
+    // banner
+    if (this.banner) {
+      const { text, t } = this.banner;
+      const a = t < .15 ? t / .15 : t > .95 ? 1 - (t - .95) / .3 : 1;
+      const sc = 1 + Math.max(0, .35 - t) * 1.4;
+      ctx.save();
+      ctx.globalAlpha = clamp(a, 0, 1);
+      ctx.translate(this.w / 2, this.oy + this.cell * ROWS * 0.42);
+      ctx.scale(sc, sc);
+      ctx.font = `900 ${Math.round(cell * .55)}px ui-rounded, system-ui, sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.lineWidth = 8; ctx.strokeStyle = 'rgba(60,80,70,.85)';
+      ctx.strokeText(text, 0, 0);
+      ctx.fillStyle = '#fff';
+      ctx.fillText(text, 0, 0);
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+}

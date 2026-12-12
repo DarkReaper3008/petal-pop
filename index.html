@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#fdf7ef">
+<meta name="description" content="Petal Pop — a pastel nature match-3 adventure.">
+<title>Petal Pop</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<!-- ============================================================
+     CANVAS STAGE — the only pixel-painted surface.
+     Draws either the world MAP or the LEVEL BOARD (see js/main.js).
+     ============================================================ -->
+<canvas id="stage"></canvas>
+
+<!-- ============================================================
+     UI LAYER — all HTML/CSS chrome lives here, never in canvas.
+     ============================================================ -->
+<div id="ui">
+
+  <!-- ── MAP top bar ─────────────────────────────────────────── -->
+  <header id="topbar" class="hidden">
+    <button class="pill" id="btn-lives" type="button">
+      <i class="ico" data-ico="heart"></i><b id="lives-txt">5/5</b><span id="lives-timer"></span>
+    </button>
+    <button class="pill" id="btn-gold" type="button">
+      <i class="ico" data-ico="coin"></i><b id="gold-txt">0</b>
+    </button>
+    <div class="grow"></div>
+    <button class="round" id="btn-leader" type="button" aria-label="Leaderboards"><i class="ico" data-ico="trophy"></i></button>
+    <button class="round" id="btn-settings" type="button" aria-label="Settings"><i class="ico" data-ico="gear"></i></button>
+  </header>
+
+  <!-- ── IN-LEVEL HUD ────────────────────────────────────────── -->
+  <header id="levelhud" class="hidden">
+    <button class="round" id="btn-pause" type="button" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+    <div class="hud-level"><small>LEVEL</small><b id="hud-level">1</b></div>
+    <div class="hud-meter">
+      <div class="bar"><i id="score-fill"></i><span class="mark" id="mark-1"></span><span class="mark" id="mark-2"></span></div>
+      <div class="hud-score"><b id="score-txt">0</b><span class="dim">/ <span id="target-txt">2000</span></span></div>
+    </div>
+    <div class="hud-moves"><b id="moves-txt">25</b><small>MOVES</small></div>
+  </header>
+
+  <!-- ── IN-LEVEL BOOSTER DOCK ───────────────────────────────── -->
+  <div id="boosterbar" class="hidden">
+    <button class="bst" data-booster="hammer" type="button">
+      <i class="ico" data-ico="hammer"></i><span class="cnt" data-cnt="hammer">0</span>
+    </button>
+    <button class="bst" data-booster="shuffle" type="button">
+      <i class="ico" data-ico="shuffle"></i><span class="cnt" data-cnt="shuffle">0</span>
+    </button>
+    <button class="bst" data-booster="moves" type="button">
+      <i class="ico" data-ico="moves"></i><span class="cnt" data-cnt="moves">0</span>
+    </button>
+    <button class="bst" data-booster="rake" type="button">
+      <i class="ico" data-ico="rake"></i><span class="cnt" data-cnt="rake">0</span>
+    </button>
+  </div>
+
+  <!-- ── MAP bottom dock ─────────────────────────────────────── -->
+  <nav id="dock" class="hidden">
+    <button data-open="shop" type="button"><i class="ico" data-ico="bag"></i><span>Shop</span></button>
+    <button data-open="piggy" type="button"><i class="ico" data-ico="piggy"></i><span>Piggy</span></button>
+    <button data-open="board" type="button"><i class="ico" data-ico="trophy"></i><span>Ranks</span></button>
+    <button data-open="settings" type="button"><i class="ico" data-ico="gear"></i><span>Settings</span></button>
+  </nav>
+
+  <!-- ── Level intro ─────────────────────────────────────────── -->
+  <section id="scr-level" class="screen hidden">
+    <div class="card">
+      <div class="card-head">
+        <i class="ico xl" data-ico="star"></i>
+        <h2 id="li-title">Level 1</h2>
+      </div>
+      <div class="stats">
+        <div class="stat"><i class="ico" data-ico="star"></i><b id="li-target">2000</b><small>target</small></div>
+        <div class="stat"><i class="ico" data-ico="moves"></i><b id="li-moves">25</b><small>moves</small></div>
+        <div class="stat"><i class="ico" data-ico="coin"></i><b id="li-reward">50</b><small>coins</small></div>
+      </div>
+      <p class="note" id="li-note">Match 3 or more petals to reach the target.</p>
+      <div class="actions">
+        <button class="btn ghost" id="li-shop" type="button">Shop</button>
+        <button class="btn primary big" id="li-play" type="button">Play</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── Level result (win or fail, filled by JS) ────────────── -->
+  <section id="scr-result" class="screen hidden">
+    <div class="card">
+      <h2 id="rs-title">Level Clear!</h2>
+      <div class="stars" id="rs-stars">
+        <i data-s="1"></i><i data-s="2"></i><i data-s="3"></i>
+      </div>
+      <div class="stats">
+        <div class="stat"><b id="rs-score">0</b><small>score</small></div>
+        <div class="stat"><b id="rs-reward">+50</b><small>coins</small></div>
+        <div class="stat"><b id="rs-best">0</b><small>best</small></div>
+      </div>
+      <p class="note" id="rs-note"></p>
+      <div class="actions">
+        <button class="btn ghost" id="rs-secondary" type="button">Map</button>
+        <button class="btn ad" id="rs-ad" type="button"><i class="ico" data-ico="ad"></i><span id="rs-ad-label">+coins</span></button>
+        <button class="btn primary" id="rs-primary" type="button">Next</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── Pause ───────────────────────────────────────────────── -->
+  <section id="scr-pause" class="screen hidden">
+    <div class="card narrow">
+      <h2>Paused</h2>
+      <div class="stack">
+        <button class="btn primary big" id="pa-resume" type="button">Resume</button>
+        <button class="btn ghost" id="pa-restart" type="button">Restart level</button>
+        <button class="btn ghost" id="pa-settings" type="button">Settings</button>
+        <button class="btn ghost" id="pa-quit" type="button">Quit to map</button>
+      </div>
+      <p class="warn" id="pa-warn">Quitting now costs a life.</p>
+    </div>
+  </section>
+
+  <!-- ── Shop ────────────────────────────────────────────────── -->
+  <section id="scr-shop" class="screen hidden">
+    <div class="card wide">
+      <div class="card-head row">
+        <h2>Shop</h2>
+        <button class="x" data-close type="button" aria-label="Close"><i class="ico" data-ico="close"></i></button>
+      </div>
+      <div class="tabs" id="shop-tabs">
+        <button data-tab="boosters" class="on" type="button">Boosters</button>
+        <button data-tab="coins" type="button">Coins</button>
+        <button data-tab="lives" type="button">Lives</button>
+        <button data-tab="offers" type="button">Offers</button>
+      </div>
+      <div class="tab-body" id="tab-boosters"></div>
+      <div class="tab-body hidden" id="tab-coins"></div>
+      <div class="tab-body hidden" id="tab-lives"></div>
+      <div class="tab-body hidden" id="tab-offers"></div>
+    </div>
+  </section>
+
+  <!-- ── Piggy bank ──────────────────────────────────────────── -->
+  <section id="scr-piggy" class="screen hidden">
+    <div class="card narrow">
+      <div class="card-head row">
+        <h2>Piggy Bank</h2>
+        <button class="x" data-close type="button" aria-label="Close"><i class="ico" data-ico="close"></i></button>
+      </div>
+      <div class="piggy-wrap">
+        <div class="piggy" id="piggy-art"><div class="piggy-fill" id="piggy-fill"></div></div>
+        <b id="piggy-amount">0 / 500</b>
+        <small>coins saved inside</small>
+      </div>
+      <p class="note">Every ad you watch drops coins in. Crack it open <b>free</b> — or buy it out with gold.</p>
+      <div class="stack">
+        <button class="btn ad big" id="piggy-watch" type="button"><i class="ico" data-ico="ad"></i>Watch ad · +50 coins</button>
+        <button class="btn primary" id="piggy-crack" type="button">Crack open (free)</button>
+        <button class="btn ghost" id="piggy-buy" type="button">Buy out · <i class="ico sm" data-ico="coin"></i>800</button>
+      </div>
+      <p class="note small" id="piggy-streak">Ad streak: 0 days</p>
+    </div>
+  </section>
+
+  <!-- ── Leaderboards ────────────────────────────────────────── -->
+  <section id="scr-board" class="screen hidden">
+    <div class="card wide">
+      <div class="card-head row">
+        <h2>Leaderboards</h2>
+        <button class="x" data-close type="button" aria-label="Close"><i class="ico" data-ico="close"></i></button>
+      </div>
+      <div class="tabs" id="board-tabs">
+        <button data-tab="level" class="on" type="button">Highest level</button>
+        <button data-tab="score" type="button">Top score</button>
+        <button data-tab="ads" type="button">Most ads watched</button>
+      </div>
+      <div class="tab-body" id="board-list"></div>
+    </div>
+  </section>
+
+  <!-- ── Settings ────────────────────────────────────────────── -->
+  <section id="scr-settings" class="screen hidden">
+    <div class="card narrow">
+      <div class="card-head row">
+        <h2>Settings</h2>
+        <button class="x" data-close type="button" aria-label="Close"><i class="ico" data-ico="close"></i></button>
+      </div>
+      <label class="field">
+        <span>Player name</span>
+        <input id="set-name" type="text" maxlength="16" placeholder="Your name" autocomplete="off">
+      </label>
+      <div class="toggles">
+        <label class="row-toggle"><span>Sound effects</span><input id="set-sound" type="checkbox"><i></i></label>
+        <label class="row-toggle"><span>Music</span><input id="set-music" type="checkbox"><i></i></label>
+        <label class="row-toggle"><span>Haptics</span><input id="set-haptics" type="checkbox"><i></i></label>
+      </div>
+      <div class="stats">
+        <div class="stat"><b id="set-ads">0</b><small>ads watched</small></div>
+        <div class="stat"><b id="set-level">1</b><small>level</small></div>
+        <div class="stat"><b id="set-score">0</b><small>total score</small></div>
+      </div>
+      <div class="stack">
+        <button class="btn ghost" id="set-reset" type="button">Reset all progress</button>
+      </div>
+      <p class="note small">Petal Pop v1.0 · all art &amp; audio generated in code · no external assets.</p>
+    </div>
+  </section>
+
+  <!-- ── Simulated ad player (AdMob drop-in point) ───────────── -->
+  <div id="ad" class="screen hidden">
+    <div class="ad-frame">
+      <div class="ad-badge">AD</div>
+      <canvas id="ad-art"></canvas>
+      <div class="ad-copy"><b id="ad-title">Bloom Gardens</b><small id="ad-sub">Sponsored · simulated placement</small></div>
+      <div class="ad-timer" id="ad-timer">5</div>
+      <div class="ad-actions">
+        <button class="btn ghost" id="ad-skip" type="button" disabled>Skip in 5</button>
+        <button class="btn primary" id="ad-claim" type="button" hidden>Claim reward</button>
+      </div>
+      <div class="ad-note">Placeholder ad — swap in AdMob via <code>js/game/ads.js</code></div>
+    </div>
+  </div>
+
+  <!-- ── Toast ───────────────────────────────────────────────── -->
+  <div id="toast" class="hidden"></div>
+</div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
