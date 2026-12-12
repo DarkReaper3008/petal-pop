@@ -74,8 +74,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           shopt -s nullglob
-          apks=(android/app/build/outputs/apk/*/*.apk)
+          mkdir -p dist
+          for apk in android/app/build/outputs/apk/*/*.apk; do
+            kind=$(basename "$(dirname "$apk")")            # debug | release
+            cp "$apk" "dist/PetalPop-$GITHUB_REF_NAME-$kind.apk"
+          done
+          apks=(dist/*.apk)
           if [ ${#apks[@]} -eq 0 ]; then echo "no APKs to publish"; exit 1; fi
+          ls -la dist
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" "${apks[@]}" --clobber
           else
