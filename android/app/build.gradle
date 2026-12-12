@@ -71,7 +71,9 @@ android {
     }
 }
 
-tasks.named('preBuild') {
+// `preBuild` and the asset-merge tasks are registered by AGP after this file
+// is evaluated, so hook them lazily rather than with tasks.named(...).
+tasks.matching { it.name == 'preBuild' || (it.name.startsWith('merge') && it.name.endsWith('Assets')) }.configureEach {
     dependsOn 'syncGameAssets'
 }
 
