@@ -6,7 +6,10 @@
 import { $, clamp } from './core/util.js';
 import { audio } from './core/audio.js';
 import * as ST from './game/state.js';
-import { levelDef, starsForScore, drawMap, nodePos, mapHeight, setMapStars } from './game/levels.js';
+import { levelDef, starsForScore, drawMap, nodePos, mapHeight, setMapStars,
+        getCloudTapTarget, setCloudTapTarget, clearCloudTapTarget,
+        drawHighlightedCloud, triggerUnlockCelebration, updateUnlockCelebration,
+        drawUnlockCelebration } from './game/levels.js';
 import { Board } from './game/board.js';
 import { showInterstitial } from './game/ads.js';
 import {
@@ -15,6 +18,7 @@ import {
 } from './ui/screens.js';
 
 const TOTAL_LEVELS = 60;
+let justUnlockedLevel = 0;  // track newly unlocked level for celebration
 
 /* ── canvas ─────────────────────────────────────────────────────────────── */
 const canvas = $('#stage');
@@ -87,7 +91,7 @@ function mapPointerUp(e) {
   const x = e.clientX, y = e.clientY + scroll;
   for (let i = 0; i < TOTAL_LEVELS; i++) {
     const p = nodePos(i, W);
-    if (Math.hypot(p.x - x, p.y - y) < 52) {
+    if (Math.hypot(p.x - x, p.y - y) < 64) {    // larger hit area for clouds
       const n = i + 1;
       audio.init();
       if (n <= ST.S.level) {
@@ -95,8 +99,15 @@ function mapPointerUp(e) {
         def = levelDef(n);
         openLevelIntro(def);
       } else {
-        audio.sfx('nope');
-        toast(`Overgrown! Clear level ${n - 1} first 🌿`, 2400);
+        // Candy Crush-style: tap a locked cloud to see what unlocks it
+        if (n === ST.S.level + 1) {
+          audio.sfx('pop');
+          setCloudTapTarget(n, performance.now());
+          toast(`Clear level ${n - 1} to push back the forest 🌿`, 3000);
+        } else {
+          audio.sfx('nope');
+          toast(`Locked — clear level ${n - 1} first`, 2400);
+        }
       }
       return;
     }
@@ -160,6 +171,9 @@ function finishLevel(win, score) {
   if (win) {
     const res = ST.completeLevel(def.n, score, stars, def);
     reward = res.reward;
+    if (res.firstWin && res.unlocked > def.n) {
+      justUnlockedLevel = res.unlocked;  // mark for celebration on map return
+    }
   } else {
     ST.failLevel(def.n);
     if (ST.lives() > 0) ST.loseLife();
@@ -212,6 +226,12 @@ const app = {
     closeScreens();
     setChrome('map');
     refreshTopbar();
+    // Trigger unlock celebration if a new level was just unlocked
+    if (justUnlockedLevel) {
+      const p = nodePos(justUnlockedLevel - 1, W);
+      triggerUnlockCelebration(justUnlockedLevel, p.x, p.y);
+      justUnlockedLevel = 0;
+    }
     scrollToLevel(ST.S.level);
     audio.sfx('close');
   },
@@ -278,6 +298,9 @@ function frameInner(now) {
       scrollVel *= 0.92;
     }
     drawMap(ctx, W, H, scroll, ST.S.level, TOTAL_LEVELS, time);
+    drawHighlightedCloud(ctx, W, H, scroll, ST.S.level, TOTAL_LEVELS, time);
+    updateUnlockCelebration(dt, time);
+    drawUnlockCelebration(ctx, scroll);
   }
 
   // passive life regen + clock display

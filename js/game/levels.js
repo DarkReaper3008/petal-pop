@@ -139,10 +139,24 @@ export function drawMap(ctx, w, h, scroll, progress, total, time) {
     // disc + level number + stars baked into one sprite (text rendering is
     // expensive and this used to run for every visible node, every frame)
     ctx.drawImage(nodeSprite(n, state, size, Math.min(3, starLookup(n))), p.x - size / 2, p.y - size / 2);
+
+    // bouncing guide arrow over the current node — "play the next level here"
+    if (state === 'current') {
+      const ay = p.y - size * 0.72 + Math.sin(time * 3.2) * 7;
+      ctx.save();
+      ctx.translate(p.x, ay);
+      ctx.fillStyle = '#f7c873';
+      ctx.strokeStyle = 'rgba(60,80,70,.55)'; ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(0, 14); ctx.lineTo(-15, -8); ctx.lineTo(-6, -8);
+      ctx.lineTo(-6, -18); ctx.lineTo(6, -18); ctx.lineTo(6, -8); ctx.lineTo(15, -8);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.restore();
+    }
   }
 
   // ── the overgrown forest hiding future levels ──────────────────────────
-  drawForest(ctx, w, h, scroll, progress, total, first, last);
+  drawForest(ctx, w, h, scroll, progress, total, first, last, time);
 
   ctx.restore();
 
@@ -228,62 +242,89 @@ function strokePolyline(ctx, pts) {
 /* The canopy mass never changes between frames, so it is painted ONCE into a
    seamless strip and blitted — instead of re-running ~470 vector shapes with
    a clip on every single frame (this was the map's whole frame budget). */
-let forestStrip = null;
+// ══ MULTI-LAYER FOREST SYSTEM ═══════════════════════════════════════════
+// Each layer scrolls at different speed for parallax depth
+let forestStrips = { back: null, mid: null, fore: null };
 const FOREST_H = 1024;
+const FOREST_LAYERS = ['back', 'mid', 'fore'];
 
-function buildForestStrip(w) {
-  const cv = document.createElement('canvas');
-  cv.width = Math.max(1, Math.round(w));
-  cv.height = FOREST_H;
-  const g = cv.getContext('2d');
-  const r = rng(1337);
-  const greens = [PAL.forestDark, PAL.forestDeep, '#456b55', '#33513f'];
+function buildForestStrips(w) {
+  const strips = { back: null, mid: null, fore: null };
+  const seeds = { back: 1337, mid: 2468, fore: 3579 };
+  const densities = { back: 0.6, mid: 1.0, fore: 0.8 };
+  const scales = { back: 0.7, mid: 1.0, fore: 1.3 };
+  const alphas = { back: 0.35, mid: 0.55, fore: 0.75 };
 
-  g.fillStyle = PAL.forestDark;
-  g.fillRect(0, 0, cv.width, FOREST_H);
+  for (const layer of FOREST_LAYERS) {
+    const cv = document.createElement('canvas');
+    cv.width = Math.max(1, Math.round(w));
+    cv.height = FOREST_H;
+    const g = cv.getContext('2d');
+    const r = rng(seeds[layer]);
+    const greens = [PAL.forestDark, PAL.forestDeep, '#456b55', '#33513f'];
+    const density = densities[layer];
+    const scale = scales[layer];
 
-  /* Paint a shape at (x, y) plus its wrapped copies, so the strip tiles
-     seamlessly both across and down no matter where the cut lands. */
-  const wrap = (x, y, rr, fn) => {
-    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
-      const px = x + dx * cv.width, py = y + dy * FOREST_H;
-      if (px + rr < 0 || px - rr > cv.width || py + rr < 0 || py - rr > FOREST_H) continue;
-      fn(px, py);
+    // Base dark mass
+    g.fillStyle = PAL.forestDark;
+    g.fillRect(0, 0, cv.width, FOREST_H);
+
+    const wrap = (x, y, rr, fn) => {
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+        const px = x + dx * cv.width, py = y + dy * FOREST_H;
+        if (px + rr < 0 || px - rr > cv.width || py + rr < 0 || py - rr > FOREST_H) continue;
+        fn(px, py);
+      }
+    };
+
+    // Canopy blobs (more in mid/fore)
+    const blobCount = Math.round(260 * density);
+    for (let i = 0; i < blobCount; i++) {
+      const x = r() * cv.width, y = r() * FOREST_H, rr = (34 + r() * 62) * scale;
+      const col = greens[(r() * greens.length) | 0];
+      wrap(x, y, rr, (px, py) => {
+        g.globalAlpha = alphas[layer] * (0.7 + r() * 0.3);
+        g.fillStyle = col;
+        g.beginPath(); g.arc(px, py, rr, 0, 7); g.fill();
+      });
     }
-  };
 
-  for (let i = 0; i < 260; i++) {                 // canopy blobs
-    const x = r() * cv.width, y = r() * FOREST_H, rr = 34 + r() * 62;
-    const col = greens[(r() * greens.length) | 0];
-    wrap(x, y, rr, (px, py) => {
-      g.fillStyle = col;
-      g.beginPath(); g.arc(px, py, rr, 0, 7); g.fill();
-    });
+    // Leaf highlights (more in fore)
+    g.strokeStyle = 'rgba(196,231,205,.35)'; g.lineWidth = 3 * scale;
+    const leafCount = Math.round(160 * density * 1.2);
+    for (let i = 0; i < leafCount; i++) {
+      const x = r() * cv.width, y = r() * FOREST_H, rot = r() * 6.28;
+      wrap(x, y, 22 * scale, (px, py) => {
+        g.globalAlpha = alphas[layer] * 0.6;
+        g.save(); g.translate(px, py); g.rotate(rot);
+        g.beginPath(); g.ellipse(0, 0, 16 * scale, 7 * scale, 0, 0, 7); g.stroke();
+        g.restore();
+      });
+    }
+
+    // Berries/flowers for color pops
+    const berryCount = Math.round(46 * density);
+    for (let i = 0; i < berryCount; i++) {
+      const x = r() * cv.width, y = r() * FOREST_H, rr = (3 + r() * 4) * scale;
+      const col = ['#f2a3b8', '#f7c873', '#c9e6ff', '#f0eaff'][(r() * 4) | 0];
+      wrap(x, y, rr, (px, py) => {
+        g.globalAlpha = alphas[layer];
+        g.fillStyle = col;
+        g.beginPath(); g.arc(px, py, rr, 0, 7); g.fill();
+      });
+    }
+
+    g.globalAlpha = 1;
+    cv.__w = cv.width;
+    strips[layer] = cv;
   }
-  g.strokeStyle = 'rgba(196,231,205,.35)'; g.lineWidth = 3;
-  for (let i = 0; i < 160; i++) {                 // leafy highlights
-    const x = r() * cv.width, y = r() * FOREST_H, rot = r() * 6.28;
-    wrap(x, y, 22, (px, py) => {
-      g.save(); g.translate(px, py); g.rotate(rot);
-      g.beginPath(); g.ellipse(0, 0, 16, 7, 0, 0, 7); g.stroke();
-      g.restore();
-    });
-  }
-  for (let i = 0; i < 46; i++) {                  // berries for colour
-    const x = r() * cv.width, y = r() * FOREST_H, rr = 3 + r() * 4;
-    const col = ['#f2a3b8', '#f7c873', '#c9e6ff'][(r() * 3) | 0];
-    wrap(x, y, rr, (px, py) => {
-      g.fillStyle = col;
-      g.beginPath(); g.arc(px, py, rr, 0, 7); g.fill();
-    });
-  }
-  cv.__w = cv.width;
-  return cv;
+  return strips;
 }
 
-/** Dense, overgrown forest: a solid mass below the frontier + canopy on top
- *  of every locked node. Clicking it tells you which level clears the way. */
-function drawForest(ctx, w, h, scroll, progress, total, first, last) {
+/** Multi-layer forest with Candy Crush-style cloud progression.
+ *  Three parallax layers (back/mid/fore) + per-node animated clouds.
+ *  Clicking a locked cloud shows which level clears it. */
+function drawForest(ctx, w, h, scroll, progress, total, first, last, time) {
   const frontier = nodePos(Math.min(progress - 1, total - 1), w);
   const topY = frontier.y + 52;
   if (topY > scroll + h) return;
@@ -292,39 +333,259 @@ function drawForest(ctx, w, h, scroll, progress, total, first, last) {
   const massBottom = scroll + h + 400;
   if (massBottom <= massTop) return;
 
-  if (!forestStrip || forestStrip.__w !== Math.round(w)) forestStrip = buildForestStrip(w);
+  // Build all three layers if needed
+  if (!forestStrips.back || forestStrips.back.__w !== Math.round(w)) {
+    forestStrips = buildForestStrips(w);
+  }
+
+  // Parallax factors: back scrolls slowest (0.3), mid at 0.55, fore at 0.85
+  const parallax = { back: 0.3, mid: 0.55, fore: 0.85 };
 
   ctx.save();
+
+  // Clip to forest mass area
   ctx.beginPath();
   ctx.rect(0, massTop, w, massBottom - massTop);
   ctx.clip();
 
-  // tile the cached canopy, anchored to absolute map space so it never shifts
-  const SH = forestStrip.height;
-  for (let y = Math.floor(massTop / SH) * SH; y < massBottom; y += SH) {
-    ctx.drawImage(forestStrip, 0, y, w, SH);
+  // Draw each layer with its own parallax. We are inside the -scroll
+  // translated context, so a layer that should appear at
+  // (layerY - scroll*factor) on screen must be drawn at
+  // MapY = layerY + scroll*(1-factor): factor<1 layers lag behind the map.
+  for (const layer of FOREST_LAYERS) {
+    const strip = forestStrips[layer];
+    const SH = strip.height;
+    const shift = scroll * (1 - parallax[layer]);
+    const startLayer = massTop - shift;
+    const baseY = Math.floor(startLayer / SH) * SH;
+    for (let ly = baseY; ly < massBottom - shift + SH; ly += SH) {
+      ctx.drawImage(strip, 0, ly + shift, w, SH);
+    }
   }
 
-  // ragged top edge (so the forest line looks grown, not cropped)
+  // Animated ragged top edge (moves with time for organic feel)
   ctx.fillStyle = PAL.forestDark;
   ctx.beginPath();
   ctx.moveTo(0, massTop + 60);
   for (let x = 0; x <= w; x += 26) {
-    ctx.lineTo(x, massTop + Math.sin(x * .05) * 22 + Math.cos(x * .017) * 16);
+    const wave = Math.sin(x * .05 + time * 0.8) * 22 +
+                 Math.cos(x * .017 - time * 0.5) * 16;
+    ctx.lineTo(x, massTop + wave);
   }
   ctx.lineTo(w, massTop + 60); ctx.closePath(); ctx.fill();
+
   ctx.restore();
 
-  // canopy sitting on each locked node (the "cloud" that blocks the path)
+  // fireflies drifting over the canopy (fixed slots, sin-driven wander)
+  for (let i = 0; i < 14; i++) {
+    const fx = w * (0.5 + 0.46 * Math.sin(i * 12.9898)) + Math.sin(time * 0.7 + i * 1.7) * 18;
+    const fy = topY + 70 + ((i * 197) % 850) + Math.cos(time * 0.9 + i * 2.3) * 14;
+    if (fy < scroll - 30 || fy > scroll + h + 30) continue;
+    const tw = 0.35 + 0.65 * Math.abs(Math.sin(time * 1.6 + i * 2.1));
+    ctx.globalAlpha = tw * 0.85;
+    ctx.fillStyle = '#ffe9a8';
+    ctx.beginPath(); ctx.arc(fx, fy, 3, 0, 7); ctx.fill();
+    ctx.globalAlpha = tw * 0.25;
+    ctx.beginPath(); ctx.arc(fx, fy, 8, 0, 7); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  // ══ CANDY CRUSH-STYLE CLOUD PROGRESSION ═══════════════════════════════
+  // Each locked node gets an animated cloud that "clears" when unlocked
   for (let i = first; i <= last; i++) {
     const n = i + 1;
     if (n <= progress) continue;
     const p = nodePos(i, w);
+    const isNext = n === progress + 1;
+
+    // Cloud animation parameters
+    const cloudPulse = 1 + Math.sin(time * 1.5 + i * 0.7) * 0.08;
+    const cloudFloat = Math.sin(time * 0.8 + i * 1.2) * 6;
+    const cloudAlpha = isNext ? 0.95 : 0.75;
+    const cloudScale = isNext ? 1.05 : 1.0;
+
+    ctx.save();
+    ctx.globalAlpha = cloudAlpha;
+    ctx.translate(p.x, p.y + cloudFloat);
+    ctx.scale(cloudScale * cloudPulse, cloudScale * cloudPulse);
+
+    // Draw the canopy cloud
     const art = canopyArt(190, i + 1);
-    ctx.drawImage(art, p.x - 95, p.y - 95, 190, 190);
-    // a locked hint icon peeking through
-    ctx.globalAlpha = .9;
-    ctx.drawImage(iconArt('lock', 34), p.x - 17, p.y - 17, 34, 34);
-    ctx.globalAlpha = 1;
+    ctx.drawImage(art, -95, -95, 190, 190);
+
+    // Lock icon with pulse animation
+    const lockPulse = 1 + Math.sin(time * 2 + i) * 0.15;
+    ctx.translate(0, 0);
+    ctx.scale(lockPulse, lockPulse);
+    ctx.drawImage(iconArt('lock', 34), -17, -17, 34, 34);
+    ctx.restore();
+
+    // "Level X" label below the cloud for the next unlockable
+    if (isNext) {
+      ctx.font = `700 14px ui-rounded, system-ui, sans-serif`;
+      ctx.fillStyle = 'rgba(77,91,83,.9)';
+      ctx.textAlign = 'center';
+      ctx.fillText(`Level ${n} clears the path`, p.x, p.y + 115 + cloudFloat);
+    }
   }
 }
+
+// Cloud interaction state (set by main.js on tap)
+let cloudTapTarget = null;
+let cloudTapTime = 0;
+export function getCloudTapTarget() { return cloudTapTarget; }
+export function clearCloudTapTarget() { cloudTapTarget = null; }
+export function setCloudTapTarget(n, time) { cloudTapTarget = n; cloudTapTime = time; }
+
+// ══ UNLOCK CELEBRATION PARTICLES ════════════════════════════════════════
+let unlockParticles = [];
+let unlockCelebration = { active: false, level: 0, time: 0, centerX: 0, centerY: 0 };
+
+/** Trigger a Candy Crush-style unlock celebration at the given map position. */
+export function triggerUnlockCelebration(level, x, y) {
+  unlockCelebration = { active: true, level, time: 0, centerX: x, centerY: y };
+  unlockParticles = [];
+  // Burst of petals/leaves
+  for (let i = 0; i < 30; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = 80 + Math.random() * 120;
+    unlockParticles.push({
+      x, y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed - 100,
+      rot: Math.random() * Math.PI * 2,
+      vr: (Math.random() - 0.5) * 10,
+      size: 6 + Math.random() * 10,
+      life: 1.5 + Math.random() * 1.0,
+      t: 0,
+      color: [PAL.sun, PAL.leaf, PAL.berry, '#fff', '#9cc9f0'][(Math.random() * 5) | 0],
+      round: Math.random() < 0.5
+    });
+  }
+  // Golden sparkles
+  for (let i = 0; i < 20; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = 40 + Math.random() * 80;
+    unlockParticles.push({
+      x, y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed - 50,
+      rot: 0, vr: 0,
+      size: 3 + Math.random() * 5,
+      life: 1.0 + Math.random() * 0.8,
+      t: 0,
+      color: '#f7c873',
+      round: true,
+      sparkle: true
+    });
+  }
+}
+
+/** Update and draw unlock celebration particles. */
+export function updateUnlockCelebration(dt, time) {
+  if (!unlockCelebration.active) return;
+  unlockCelebration.time += dt;
+  if (unlockCelebration.time > 2.5) {
+    unlockCelebration.active = false;
+    unlockParticles = [];
+    return;
+  }
+  for (const p of unlockParticles) {
+    p.t += dt;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.vy += 150 * dt;  // gravity
+    p.vx *= 0.98;
+    p.rot += p.vr * dt;
+  }
+  unlockParticles = unlockParticles.filter(p => p.t < p.life);
+}
+
+export function drawUnlockCelebration(ctx, scroll) {
+  if (!unlockCelebration.active) return;
+  const elapsed = unlockCelebration.time;
+  const alpha = Math.max(0, 1 - elapsed / 2.5);
+
+  // Draw particles
+  for (const p of unlockParticles) {
+    const a = alpha * (1 - p.t / p.life);
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.translate(p.x, p.y - scroll);
+    ctx.rotate(p.rot);
+    ctx.fillStyle = p.color;
+    if (p.round || p.sparkle) {
+      if (p.sparkle) {
+        // 4-point star sparkle
+        const s = p.size;
+        ctx.beginPath();
+        ctx.moveTo(0, -s); ctx.lineTo(s * 0.3, -s * 0.3);
+        ctx.lineTo(s, 0); ctx.lineTo(s * 0.3, s * 0.3);
+        ctx.lineTo(0, s); ctx.lineTo(-s * 0.3, s * 0.3);
+        ctx.lineTo(-s, 0); ctx.lineTo(-s * 0.3, -s * 0.3);
+        ctx.closePath(); ctx.fill();
+      } else {
+        ctx.beginPath(); ctx.arc(0, 0, p.size / 2, 0, Math.PI * 2); ctx.fill();
+      }
+    } else {
+      ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size / 2);
+    }
+    ctx.restore();
+  }
+
+  // "LEVEL UNLOCKED!" text with pop animation
+  const popScale = 1 + Math.max(0, 0.5 - elapsed) * 2;
+  const textAlpha = Math.min(1, elapsed * 3) * alpha;
+  ctx.save();
+  ctx.globalAlpha = textAlpha;
+  ctx.translate(unlockCelebration.centerX, unlockCelebration.centerY - scroll - 40);
+  ctx.scale(popScale, popScale);
+  ctx.font = `900 28px ui-rounded, system-ui, sans-serif`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.lineWidth = 6; ctx.strokeStyle = 'rgba(60,80,70,.9)';
+  ctx.strokeText('Level Unlocked!', 0, 0);
+  ctx.fillStyle = '#fff';
+  ctx.fillText('Level Unlocked!', 0, 0);
+  ctx.restore();
+}
+
+/** Draw a highlighted cloud for the tapped locked node (extra emphasis). */
+export function drawHighlightedCloud(ctx, w, h, scroll, progress, total, time) {
+  const target = getCloudTapTarget();
+  if (!target) return;
+  // cloudTapTime is a performance.now() timestamp (set in main.js on tap);
+  // `time` here is accumulated loop-seconds, a different clock — don't mix.
+  const elapsed = (performance.now() - cloudTapTime) / 1000;
+  if (elapsed > 2.5) { clearCloudTapTarget(); return; } // auto-clear after 2.5s
+
+  const i = target - 1;
+  const p = nodePos(i, w);
+  if (p.y < scroll - 100 || p.y > scroll + h + 100) return; // off screen
+
+  const pulse = 1 + Math.sin(time * 6) * 0.25;
+  const glowAlpha = Math.max(0, 1 - elapsed / 2.5) * 0.6;
+
+  ctx.save();
+  // after drawMap's restore() we are in screen space: map y minus scroll
+  ctx.translate(p.x, p.y - scroll);
+  ctx.scale(pulse, pulse);
+
+  // Outer glow ring
+  ctx.globalAlpha = glowAlpha;
+  ctx.strokeStyle = '#f7c873';
+  ctx.lineWidth = 8;
+  ctx.beginPath(); ctx.arc(0, 0, 100, 0, 7); ctx.stroke();
+
+  // Inner pulse ring
+  ctx.globalAlpha = glowAlpha * 0.8;
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.arc(0, 0, 80, 0, 7); ctx.stroke();
+
+  // Lock icon with extra emphasis
+  ctx.globalAlpha = 1;
+  ctx.drawImage(iconArt('lock', 42), -21, -21, 42, 42);
+
+  ctx.restore();
+}
+
