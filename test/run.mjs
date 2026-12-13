@@ -94,7 +94,7 @@ ok(board.phase === 'done', 'reaching the target ends the level');
 await env.wait(900);                       // level-end screen is on a timer
 ok(env.document.querySelector('#scr-result').classList.contains('hidden') === false, 'result screen opened');
 ok(ST.S.level === 2, `next level unlocked (level = ${ST.S.level})`);
-ok(ST.S.stars[1] >= 1, 'star recorded for level 1');
+ok((ST.S.stars[1] || 0) >= 1, 'star recorded for level 1');
 ok(ST.S.gold > 300, `coins awarded (${ST.S.gold})`);
 
 /* ── rewarded ad ────────────────────────────────────────────────────────── */

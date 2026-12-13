@@ -20,9 +20,12 @@ const TOTAL_LEVELS = 60;
 const canvas = $('#stage');
 const ctx = canvas.getContext('2d', { alpha: false });
 let W = 0, H = 0, DPR = 1;
+/* Adaptive resolution: starts at native, steps down (then back up) based on
+   the real frame gap, so slow devices trade pixels for smooth frames. */
+let dprScale = 1;
 
 function resize() {
-  DPR = Math.min(2, window.devicePixelRatio || 1);
+  DPR = Math.max(0.6, Math.min(2, window.devicePixelRatio || 1) * dprScale);
   W = window.innerWidth;
   H = window.innerHeight;
   canvas.width = Math.round(W * DPR);
@@ -237,6 +240,9 @@ const app = {
 let last = performance.now();
 let lifeAcc = 0;
 let hudAcc = 0;
+let lastWall = 0;                 // wall clock of the previous frame
+let gapAvg = 16;                  // smoothed frame gap, ms
+let dprCool = 0;                  // seconds since the last resolution change
 
 function frame(now) {
   window.__ppFrame = (window.__ppFrame || 0) + 1;
@@ -249,9 +255,18 @@ function frame(now) {
 }
 
 function frameInner(now) {
+  const t0 = performance.now();
   const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
   last = now;
   time += dt;
+
+  // real frame gap (what the player feels); background/throttled ticks are
+  // ignored so a hidden tab never triggers a resolution change
+  if (lastWall) {
+    const gap = now - lastWall;
+    if (gap > 0 && gap < 120) gapAvg += (gap - gapAvg) * 0.06;
+  }
+  lastWall = now;
 
   if (mode === 'level' && board) {
     board.update(dt);
@@ -276,7 +291,27 @@ function frameInner(now) {
   hudAcc += dt;
   if (hudAcc >= 1) { hudAcc = 0; if (mode === 'map') refreshTopbar(); }
 
-  requestAnimationFrame(frame);
+  // rolling frame-cost readout (driven by the test harness / devtools)
+  const p = (window.__ppPerf = window.__ppPerf || { last: 0, avg: 0, max: 0, acc: 0, n: 0, mode: 'map', gap: 16, dpr: 1 });
+  const ms = performance.now() - t0;
+  p.last = ms; p.mode = mode; p.acc += ms; p.n++;
+  p.gap = gapAvg; p.dpr = DPR;
+  if (ms > p.max) p.max = ms;
+  if (p.n >= 60) { p.avg = p.acc / p.n; p.acc = 0; p.n = 0; }
+
+  // ── adaptive resolution ───────────────────────────────────────────────
+  // Sustained slow frames → fewer device pixels (biggest raster win);
+  // sustained fast frames → give the pixels back. 3s of hysteresis each way.
+  dprCool += dt;
+  if (dprCool > 3) {
+    if (gapAvg > 25 && dprScale > 0.6) {
+      dprScale = Math.max(0.6, dprScale * 0.78);
+      dprCool = 0; gapAvg = 16; resize();
+    } else if (gapAvg < 15 && dprScale < 1) {
+      dprScale = Math.min(1, dprScale * 1.12);
+      dprCool = 0; gapAvg = 16; resize();
+    }
+  }
 }
 
 /* ── frame driver ─────────────────────────────────────────────────────────

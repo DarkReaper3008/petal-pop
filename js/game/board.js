@@ -21,6 +21,9 @@ let UID = 0;
 const key = (r, c) => r * COLS + c;
 const adjacent = (a, b) => Math.abs(a.r - b.r) + Math.abs(a.c - b.c) === 1;
 
+// pastel confetti palette (all code-generated, no external art)
+const CONFETTI_COLORS = [PAL.sun, PAL.berry, PAL.leaf, '#ffffff', '#9cc9f0', '#f0eaff', '#ffd9a3'];
+
 export class Board {
   constructor({ ctx, def, hooks }) {
     this.ctx = ctx;
@@ -54,6 +57,7 @@ export class Board {
     this.hint = null;
     this.shake = 0;
     this.particles = [];
+    this.confetti = [];
     this.floats = [];
     this.banner = null;
     this.spawnInitial();
@@ -69,6 +73,44 @@ export class Board {
     this.cell = cell;
     this.ox = Math.round((w - cell * COLS) / 2);
     this.oy = Math.round(topPad + (availH - cell * ROWS) / 2);
+    this.bakeBackdrop();
+  }
+
+  /** Level backdrop: a cached sky→cream wash (the canvas is opaque, so this
+   *  also replaces whatever the map left behind) + the board panel and its
+   *  72-cell checkerboard, which are static and used to be re-pathed every frame. */
+  bakeBackdrop() {
+    const { ctx, cell, ox, oy } = this;
+    const dpr = ctx.getTransform().a || 1;
+    const bw = cell * COLS, bh = cell * ROWS;
+
+    // full-screen wash
+    const bg = ctx.createLinearGradient(0, 0, 0, this.h);
+    bg.addColorStop(0, '#e9f1ff');
+    bg.addColorStop(.55, '#f7fbf4');
+    bg.addColorStop(1, '#fdf7ef');
+    this.bg = bg;
+
+    // panel + checkerboard baked into one bitmap
+    const pad = 12, cw = bw + pad * 2, ch = bh + pad * 2;
+    const cv = document.createElement('canvas');
+    cv.width = Math.max(1, Math.round(cw * dpr));
+    cv.height = Math.max(1, Math.round(ch * dpr));
+    const g = cv.getContext('2d');
+    g.scale(dpr, dpr);
+
+    g.fillStyle = 'rgba(255,255,255,.42)';
+    roundRect(g, 0, 0, cw, ch, 26); g.fill();
+    g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 3;
+    roundRect(g, 1.5, 1.5, cw - 3, ch - 3, 26); g.stroke();
+
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+      g.fillStyle = (r + c) % 2 ? 'rgba(255,255,255,.30)' : 'rgba(255,255,255,.14)';
+      roundRect(g, pad + c * cell + 3, pad + r * cell + 3, cell - 6, cell - 6, cell * .22);
+      g.fill();
+    }
+    this.backdrop = cv;
+    this.backdropAt = { x: ox - pad, y: oy - pad, w: cw, h: ch };
   }
 
   /* ── helpers ──────────────────────────────────────────────────────────── */
@@ -257,9 +299,14 @@ export class Board {
     const matches = this.findMatches();
     if (!matches.size) {
       const [a, b] = this.pair;
+      // mark both tiles for a Candy Crush style wiggle
+      a.wiggle = b.wiggle = 0.3;
       this.swapCells(a, b);              // put them back
       this.phase = 'back';
       this.pt = 0;
+      // small shake so the invalid swap is unmistakable
+      this.shake = Math.max(this.shake, 4);
+      this.banner = { text: 'No match — swap back', t: 0 };
       audio.sfx('nope');
       haptic(18);
       return;
@@ -319,8 +366,33 @@ export class Board {
       audio.sfx('pop');
     }
 
+    // celebration: confetti burst + haptic for every cleared match
+    this.celebrate();
+    if (chain <= 1) haptic(10);
+
     this.phase = 'clear';
     this.pt = 0;
+  }
+
+  /** Confetti burst over the board — used on every match break and on win.
+   *  Coordinates are in the board's world space (same as the particles). */
+  celebrate() {
+    const { ox, oy, cell } = this;
+    const cx = ox + cell * COLS / 2;
+    const cy = oy + cell * ROWS / 2;
+    for (let i = 0; i < 26; i++) {
+      const a = rnd(0, Math.PI * 2), sp = rnd(40, 170);
+      this.confetti.push({
+        x: cx + rnd(-60, 60),
+        y: cy + rnd(-30, 30),
+        vx: Math.cos(a) * sp,
+        vy: rnd(-70, -8),
+        rot: rnd(0, Math.PI * 2), vr: rnd(-9, 9),
+        size: rnd(5, 11), life: rnd(0.8, 1.4), t: 0,
+        color: CONFETTI_COLORS[(rnd(0, CONFETTI_COLORS.length)) | 0],
+        round: i % 2 === 1,
+      });
+    }
   }
 
   removeCleared() {
@@ -506,12 +578,27 @@ export class Board {
 
     // decay juice
     this.shake = Math.max(0, this.shake - dt * 26);
+    // decay wiggle
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+      const t = this.grid[r][c];
+      if (t && t.wiggle) { t.wiggle = Math.max(0, t.wiggle - dt * 10); }
+    }
     if (this.banner) { this.banner.t += dt; if (this.banner.t > 1.25) this.banner = null; }
     for (const p of this.particles) {
       p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt;
       p.vy += 620 * dt; p.vx *= 0.985; p.rot += p.vr * dt;
     }
     this.particles = this.particles.filter((p) => p.t < p.life);
+    for (const p of this.confetti) {
+      p.t += dt;
+      p.y += p.vy * dt;
+      p.vy += 220 * dt;
+      p.vy *= 0.985;
+      p.x += p.vx * dt;
+      p.vx *= 0.985;
+      p.rot += p.vr * dt;
+    }
+    this.confetti = this.confetti.filter((p) => p.t < p.life);
     for (const f of this.floats) { f.t += dt; f.y += f.vy * dt; f.vy *= 0.94; }
     this.floats = this.floats.filter((f) => f.t < f.life);
   }
@@ -522,6 +609,8 @@ export class Board {
       this.phase = 'done';
       this.banner = { text: 'Level clear!', t: 0 };
       audio.sfx('win');
+      this.celebrate();
+      haptic(24);
       this.hooks.onWin?.(this.score, this.chainBest);
     } else if (this.moves <= 0) {
       this.phase = 'done';
@@ -537,17 +626,12 @@ export class Board {
     ctx.save();
     if (this.shake > 0) ctx.translate(rnd(-1, 1) * this.shake, rnd(-1, 1) * this.shake);
 
-    // board panel
-    ctx.fillStyle = 'rgba(255,255,255,.42)';
-    roundRect(ctx, ox - 12, oy - 12, bw + 24, bh + 24, 26); ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 3;
-    roundRect(ctx, ox - 12, oy - 12, bw + 24, bh + 24, 26); ctx.stroke();
-
-    // cell tint checkerboard
-    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
-      ctx.fillStyle = (r + c) % 2 ? 'rgba(255,255,255,.30)' : 'rgba(255,255,255,.14)';
-      roundRect(ctx, ox + c * cell + 3, oy + r * cell + 3, cell - 6, cell - 6, cell * .22);
-      ctx.fill();
+    // backdrop wash (cached gradient) + baked panel/checkerboard
+    ctx.fillStyle = this.bg;
+    ctx.fillRect(-24, -24, this.w + 48, this.h + 48);
+    if (this.backdrop) {
+      const b = this.backdropAt;
+      ctx.drawImage(this.backdrop, b.x, b.y, b.w, b.h);
     }
 
     // obstacles
@@ -588,26 +672,49 @@ export class Board {
       ctx.setLineDash([]);
     }
 
-    // tiles
+    // tiles (fast path: no save/restore unless the tile is mid-animation)
+    const size = cell * .94;
+    const artSize = Math.round(size);
     for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
       const t = this.grid[r][c];
       if (!t) continue;
-      const size = cell * .94;
-      const art = tileArt(t.type, Math.round(size));
+      const art = tileArt(t.type, artSize);
       const x = ox + (t.px + 0.5) * cell;
       const y = oy + (t.py + 0.5) * cell;
-      const s = t.scale;
-      ctx.save();
-      ctx.globalAlpha = t.alpha;
-      ctx.translate(x, y);
-      if (s !== 1) ctx.scale(s, s);
-      ctx.drawImage(art, -size / 2, -size / 2, size, size);
-      ctx.restore();
+      if (t.alpha === 1 && t.scale === 1 && !t.wiggle) {
+        ctx.drawImage(art, x - size / 2, y - size / 2, size, size);
+      } else {
+        ctx.save();
+        ctx.globalAlpha = t.alpha;
+        ctx.translate(x, y);
+        if (t.scale !== 1) ctx.scale(t.scale, t.scale);
+        if (t.wiggle) ctx.rotate(t.wiggle);
+        ctx.drawImage(art, -size / 2, -size / 2, size, size);
+        ctx.restore();
+      }
     }
 
     // particles
     for (const p of this.particles) {
       paintLeaf(ctx, p.x, p.y, p.size, p.color, p.rot, 1 - p.t / p.life);
+    }
+
+    // confetti
+    for (const p of this.confetti) {
+      const a = 1 - p.t / p.life;
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      ctx.fillStyle = p.color;
+      if (p.round) {
+        ctx.beginPath();
+        ctx.arc(0, 0, p.size / 2, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size / 2);
+      }
+      ctx.restore();
     }
 
     // floating score

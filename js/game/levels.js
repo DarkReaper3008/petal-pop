@@ -127,7 +127,6 @@ export function drawMap(ctx, w, h, scroll, progress, total, time) {
 
     if (state === 'locked') continue;           // drawn under the forest
 
-    const art = nodeArt(size, state);
     if (state === 'current') {
       const pulse = 1 + Math.sin(time * 3) * 0.05;
       ctx.save();
@@ -137,34 +136,55 @@ export function drawMap(ctx, w, h, scroll, progress, total, time) {
       ctx.beginPath(); ctx.arc(p.x, p.y, size * .72, 0, 7); ctx.fill();
       ctx.restore();
     }
-    ctx.drawImage(art, p.x - size / 2, p.y - size / 2, size, size);
-
-    // level number
-    ctx.fillStyle = state === 'current' ? '#ffffff' : PAL.ink;
-    ctx.font = `900 ${Math.round(size * .38)}px ui-rounded, system-ui, sans-serif`;
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(String(n), p.x, p.y + size * .03);
-
-    // stars earned under the node
-    const earned = Math.min(3, starLookup(n));
-    for (let s = 0; s < 3; s++) {
-      const sx = p.x + (s - 1) * 17, sy = p.y + size * .62;
-      ctx.globalAlpha = s < earned ? 1 : .35;
-      ctx.drawImage(iconArt('star', 18), sx - 8, sy - 8, 16, 16);
-    }
-    ctx.globalAlpha = 1;
+    // disc + level number + stars baked into one sprite (text rendering is
+    // expensive and this used to run for every visible node, every frame)
+    ctx.drawImage(nodeSprite(n, state, size, Math.min(3, starLookup(n))), p.x - size / 2, p.y - size / 2);
   }
 
   // ── the overgrown forest hiding future levels ──────────────────────────
-  drawForest(ctx, w, h, scroll, progress, total, first, last, time);
+  drawForest(ctx, w, h, scroll, progress, total, first, last);
 
   ctx.restore();
 
   // ── soft vignette so UI chrome reads on top ────────────────────────────
-  const g = ctx.createLinearGradient(0, 0, 0, h);
-  g.addColorStop(0, 'rgba(253,247,239,.85)');
-  g.addColorStop(.14, 'rgba(253,247,239,0)');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  if (vignetteH !== h) {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, 'rgba(253,247,239,.85)');
+    g.addColorStop(.14, 'rgba(253,247,239,0)');
+    vignette = g; vignetteH = h;
+  }
+  ctx.fillStyle = vignette; ctx.fillRect(0, 0, w, h);
+}
+
+let vignette = null, vignetteH = -1;
+
+const nodeCache = new Map();
+/** Node disc + level number + stars, baked once per (level, state, size, stars). */
+function nodeSprite(n, state, size, earned) {
+  const key = `${n}|${state}|${size}|${earned}`;
+  let cv = nodeCache.get(key);
+  if (cv) return cv;
+
+  cv = document.createElement('canvas');
+  cv.width = size;
+  cv.height = Math.ceil(size * 1.12 + 10);      // stars hang below the disc
+  const g = cv.getContext('2d');
+
+  g.drawImage(nodeArt(size, state), 0, 0, size, size);
+
+  g.fillStyle = state === 'current' ? '#ffffff' : PAL.ink;
+  g.font = `900 ${Math.round(size * .38)}px ui-rounded, system-ui, sans-serif`;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(String(n), size / 2, size * .53);
+
+  for (let s = 0; s < 3; s++) {
+    g.globalAlpha = s < earned ? 1 : .35;
+    g.drawImage(iconArt('star', 18), size / 2 + (s - 1) * 17 - 8, size * 1.12 - 8, 16, 16);
+  }
+  g.globalAlpha = 1;
+
+  nodeCache.set(key, cv);
+  return cv;
 }
 
 let starLookup = () => 0;
@@ -205,9 +225,65 @@ function strokePolyline(ctx, pts) {
   ctx.stroke();
 }
 
+/* The canopy mass never changes between frames, so it is painted ONCE into a
+   seamless strip and blitted — instead of re-running ~470 vector shapes with
+   a clip on every single frame (this was the map's whole frame budget). */
+let forestStrip = null;
+const FOREST_H = 1024;
+
+function buildForestStrip(w) {
+  const cv = document.createElement('canvas');
+  cv.width = Math.max(1, Math.round(w));
+  cv.height = FOREST_H;
+  const g = cv.getContext('2d');
+  const r = rng(1337);
+  const greens = [PAL.forestDark, PAL.forestDeep, '#456b55', '#33513f'];
+
+  g.fillStyle = PAL.forestDark;
+  g.fillRect(0, 0, cv.width, FOREST_H);
+
+  /* Paint a shape at (x, y) plus its wrapped copies, so the strip tiles
+     seamlessly both across and down no matter where the cut lands. */
+  const wrap = (x, y, rr, fn) => {
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+      const px = x + dx * cv.width, py = y + dy * FOREST_H;
+      if (px + rr < 0 || px - rr > cv.width || py + rr < 0 || py - rr > FOREST_H) continue;
+      fn(px, py);
+    }
+  };
+
+  for (let i = 0; i < 260; i++) {                 // canopy blobs
+    const x = r() * cv.width, y = r() * FOREST_H, rr = 34 + r() * 62;
+    const col = greens[(r() * greens.length) | 0];
+    wrap(x, y, rr, (px, py) => {
+      g.fillStyle = col;
+      g.beginPath(); g.arc(px, py, rr, 0, 7); g.fill();
+    });
+  }
+  g.strokeStyle = 'rgba(196,231,205,.35)'; g.lineWidth = 3;
+  for (let i = 0; i < 160; i++) {                 // leafy highlights
+    const x = r() * cv.width, y = r() * FOREST_H, rot = r() * 6.28;
+    wrap(x, y, 22, (px, py) => {
+      g.save(); g.translate(px, py); g.rotate(rot);
+      g.beginPath(); g.ellipse(0, 0, 16, 7, 0, 0, 7); g.stroke();
+      g.restore();
+    });
+  }
+  for (let i = 0; i < 46; i++) {                  // berries for colour
+    const x = r() * cv.width, y = r() * FOREST_H, rr = 3 + r() * 4;
+    const col = ['#f2a3b8', '#f7c873', '#c9e6ff'][(r() * 3) | 0];
+    wrap(x, y, rr, (px, py) => {
+      g.fillStyle = col;
+      g.beginPath(); g.arc(px, py, rr, 0, 7); g.fill();
+    });
+  }
+  cv.__w = cv.width;
+  return cv;
+}
+
 /** Dense, overgrown forest: a solid mass below the frontier + canopy on top
  *  of every locked node. Clicking it tells you which level clears the way. */
-function drawForest(ctx, w, h, scroll, progress, total, first, last, time) {
+function drawForest(ctx, w, h, scroll, progress, total, first, last) {
   const frontier = nodePos(Math.min(progress - 1, total - 1), w);
   const topY = frontier.y + 52;
   if (topY > scroll + h) return;
@@ -216,38 +292,17 @@ function drawForest(ctx, w, h, scroll, progress, total, first, last, time) {
   const massBottom = scroll + h + 400;
   if (massBottom <= massTop) return;
 
-  const r = rng(1337);
-  const greens = [PAL.forestDark, PAL.forestDeep, '#456b55', '#33513f'];
+  if (!forestStrip || forestStrip.__w !== Math.round(w)) forestStrip = buildForestStrip(w);
 
-  // solid canopy mass
   ctx.save();
   ctx.beginPath();
   ctx.rect(0, massTop, w, massBottom - massTop);
   ctx.clip();
 
-  ctx.fillStyle = PAL.forestDark;
-  ctx.fillRect(0, massTop, w, massBottom - massTop);
-
-  for (let i = 0; i < 260; i++) {
-    const x = r() * (w + 80) - 40;
-    const y = massTop + r() * (massBottom - massTop);
-    const rr = 34 + r() * 62;
-    ctx.fillStyle = greens[(r() * greens.length) | 0];
-    ctx.beginPath(); ctx.arc(x, y, rr, 0, 7); ctx.fill();
-  }
-  // leafy highlights
-  ctx.strokeStyle = 'rgba(196,231,205,.35)'; ctx.lineWidth = 3;
-  for (let i = 0; i < 160; i++) {
-    const x = r() * w, y = massTop + r() * (massBottom - massTop);
-    ctx.save(); ctx.translate(x, y); ctx.rotate(r() * 6.28);
-    ctx.beginPath(); ctx.ellipse(0, 0, 16, 7, 0, 0, 7); ctx.stroke();
-    ctx.restore();
-  }
-  // berries for colour
-  for (let i = 0; i < 46; i++) {
-    const x = r() * w, y = massTop + r() * (massBottom - massTop);
-    ctx.fillStyle = ['#f2a3b8', '#f7c873', '#c9e6ff'][(r() * 3) | 0];
-    ctx.beginPath(); ctx.arc(x, y, 3 + r() * 4, 0, 7); ctx.fill();
+  // tile the cached canopy, anchored to absolute map space so it never shifts
+  const SH = forestStrip.height;
+  for (let y = Math.floor(massTop / SH) * SH; y < massBottom; y += SH) {
+    ctx.drawImage(forestStrip, 0, y, w, SH);
   }
 
   // ragged top edge (so the forest line looks grown, not cropped)

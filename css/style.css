@@ -77,13 +77,17 @@ button,input{ font-family:inherit; color:inherit; }
   padding:7px 13px; border:none; border-radius:999px;
   background:rgba(255,255,255,.86); box-shadow:var(--shadow-sm);
   font-weight:800; font-size:15px; cursor:pointer;
+  transition:transform .15s ease, box-shadow .2s ease;
 }
+.pill:hover{ transform:translateY(-1px); box-shadow:var(--shadow); }
 .pill #lives-timer{ font-size:11px; font-weight:700; color:var(--ink-soft); }
 .round{
   width:42px; height:42px; border:none; border-radius:50%;
   background:rgba(255,255,255,.9); box-shadow:var(--shadow-sm);
   display:grid; place-items:center; cursor:pointer;
+  transition:transform .15s ease, box-shadow .2s ease;
 }
+.round:hover{ transform:translateY(-1px); box-shadow:var(--shadow); }
 .round:active{ transform:scale(.93); }
 
 .hud-level{ text-align:center; line-height:1; min-width:52px; }
@@ -122,7 +126,9 @@ button,input{ font-family:inherit; color:inherit; }
   position:relative; width:58px; height:58px; border:none; border-radius:20px;
   background:rgba(255,255,255,.9); box-shadow:var(--shadow-sm); cursor:pointer;
   display:grid; place-items:center;
+  transition:transform .15s ease, box-shadow .2s ease;
 }
+.bst:hover{ transform:translateY(-2px); box-shadow:var(--shadow); }
 .bst .ico{ width:30px; height:30px; }
 .bst .cnt{
   position:absolute; top:-6px; right:-6px; min-width:22px; height:22px;
@@ -145,9 +151,11 @@ button,input{ font-family:inherit; color:inherit; }
   border:none; background:none; cursor:pointer;
   display:flex; flex-direction:column; align-items:center; gap:3px;
   font-size:11px; font-weight:800; color:var(--ink);
+  transition:transform .12s ease;
 }
 #dock .ico{ width:32px; height:32px; }
 #dock button:active{ transform:scale(.92); }
+#dock button:hover{ transform:translateY(-2px); }
 
 /* ── screens / cards ───────────────────────────────────────────────────── */
 .screen{
@@ -184,7 +192,9 @@ button,input{ font-family:inherit; color:inherit; }
 .stat{
   flex:1; background:rgba(255,255,255,.75); border:1px solid var(--line);
   border-radius:var(--r-md); padding:10px 6px; text-align:center;
+  transition:transform .15s ease, box-shadow .2s ease;
 }
+.stat:hover{ transform:translateY(-2px); box-shadow:var(--shadow); }
 .stat b{ display:block; font-size:20px; }
 .stat small{ font-size:11px; color:var(--ink-soft); font-weight:700; }
 .stat .ico{ width:18px; height:18px; }
@@ -200,8 +210,9 @@ button,input{ font-family:inherit; color:inherit; }
   border:none; border-radius:999px; padding:13px 16px;
   font-weight:800; font-size:15px; cursor:pointer;
   display:inline-flex; align-items:center; justify-content:center; gap:7px;
-  box-shadow:var(--shadow-sm); transition:transform .08s ease, filter .15s ease;
+  box-shadow:var(--shadow-sm); transition:transform .12s ease, filter .15s ease;
 }
+.btn:hover{ transform:translateY(-1px); }
 .btn:active{ transform:scale(.96); }
 .btn.big{ padding:16px 20px; font-size:17px; }
 .btn.primary{ background:linear-gradient(180deg,#a7d9b4,var(--leaf)); color:#fff; text-shadow:0 1px 2px rgba(0,0,0,.15); }
@@ -216,7 +227,9 @@ button,input{ font-family:inherit; color:inherit; }
 .tabs button{
   flex:1; border:none; background:none; padding:9px 4px; border-radius:999px;
   font-weight:800; font-size:13px; color:var(--ink-soft); cursor:pointer;
+  transition:background .18s ease, transform .1s ease;
 }
+.tabs button:hover{ transform:translateY(-1px); }
 .tabs button.on{ background:#fff; color:var(--ink); box-shadow:var(--shadow-sm); }
 .tab-body{ animation:fade .16s ease; }
 
@@ -225,7 +238,9 @@ button,input{ font-family:inherit; color:inherit; }
   display:flex; align-items:center; gap:12px;
   background:rgba(255,255,255,.8); border:1px solid var(--line);
   border-radius:var(--r-md); padding:12px; margin-bottom:10px;
+  transition:transform .15s ease, box-shadow .2s ease;
 }
+.item:hover{ transform:translateY(-2px); box-shadow:var(--shadow); }
 .item .art{
   width:52px; height:52px; border-radius:16px; flex:0 0 auto;
   background-size:contain; background-repeat:no-repeat; background-position:center;

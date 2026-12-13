@@ -22,6 +22,7 @@ class FakeContext {
   }
   scale() {} save() {} restore() {} translate() {} rotate() {}
   setTransform() {} transform() {} resetTransform() {}
+  getTransform() { return { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }; }
   beginPath() {} closePath() {} moveTo() {} lineTo() {}
   bezierCurveTo() {} quadraticCurveTo() {} arc() {} arcTo() {} ellipse() {} rect() {}
   clip() {} fill() {} stroke() {} fillRect() {} strokeRect() {} clearRect() {}
@@ -149,6 +150,9 @@ export function install({ width = 360, height = 640, dpr = 2 } = {}) {
 
   let rafQueue = [];
   let vclock = performance.now();     // virtual clock so pumped frames advance dt
+  const timerQueue = new Map();   // id -> { fn, due, repeat, interval }
+  let timerId = 0;
+
   const win = {
     devicePixelRatio: dpr,
     innerWidth: width,
@@ -160,6 +164,18 @@ export function install({ width = 360, height = 640, dpr = 2 } = {}) {
     localStorage: null,
     AudioContext: undefined,
     webkitAudioContext: undefined,
+    setTimeout(fn, delay) {
+      const id = ++timerId;
+      timerQueue.set(id, { fn, due: vclock + delay, repeat: false });
+      return id;
+    },
+    clearTimeout(id) { timerQueue.delete(id); },
+    setInterval(fn, interval) {
+      const id = ++timerId;
+      timerQueue.set(id, { fn, due: vclock + interval, repeat: true, interval });
+      return id;
+    },
+    clearInterval(id) { timerQueue.delete(id); },
   };
 
   const storage = new Map();
@@ -177,10 +193,15 @@ export function install({ width = 360, height = 640, dpr = 2 } = {}) {
     navigator: { vibrate: () => true, userAgent: 'node-test' },
     requestAnimationFrame: (f) => { rafQueue.push(f); return rafQueue.length; },
     cancelAnimationFrame: () => { rafQueue = []; },
+    setTimeout: (fn, delay) => win.setTimeout(fn, delay),
+    clearTimeout: (id) => win.clearTimeout(id),
+    setInterval: (fn, delay) => win.setInterval(fn, delay),
+    clearInterval: (id) => win.clearInterval(id),
     devicePixelRatio: dpr,
     HTMLCanvasElement: FakeCanvas,
     HTMLElement: FakeElement,
     getComputedStyle: () => ({ getPropertyValue: () => '' }),
+    performance: { now: () => vclock },
   };
 
   for (const [k, v] of Object.entries(globals)) Object.defineProperty(globalThis, k, { value: v, writable: true, configurable: true });
@@ -194,14 +215,37 @@ export function install({ width = 360, height = 640, dpr = 2 } = {}) {
       let ran = 0;
       for (let i = 0; i < frames; i++) {
         vclock += dtMs;
+        // fire timers whose due time has passed
+        for (const [id, t] of timerQueue) {
+          if (t.due <= vclock) {
+            t.fn();
+            if (t.repeat) t.due = vclock + t.interval;
+            else timerQueue.delete(id);
+          }
+        }
         const q = rafQueue;
         rafQueue = [];
         for (const cb of q) { cb(vclock); ran++; }
-        if (!q.length) break;
+        if (!q.length && timerQueue.size === 0) break;
       }
       return ran;
     },
-    /** Let real timers (setTimeout used by the level-end flow) fire. */
-    wait: (ms) => new Promise((r) => setTimeout(r, ms)),
+    /** Advance virtual time by `ms` and process all timers/frames. */
+    wait: async (ms) => {
+      const frames = Math.ceil(ms / 16.7);
+      for (let i = 0; i < frames; i++) {
+        vclock += 16.7;
+        for (const [id, t] of timerQueue) {
+          if (t.due <= vclock) {
+            t.fn();
+            if (t.repeat) t.due = vclock + t.interval;
+            else timerQueue.delete(id);
+          }
+        }
+        const q = rafQueue;
+        rafQueue = [];
+        for (const cb of q) cb(vclock);
+      }
+    },
   };
 }

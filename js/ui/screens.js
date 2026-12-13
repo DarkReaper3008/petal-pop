@@ -65,10 +65,11 @@ export function toast(msg, ms = 1900) {
 
 /* ── top bar ────────────────────────────────────────────────────────────── */
 function wireTopbar() {
+  // The top bar only carries the resource pills (lives / gold). Leaderboards
+  // and Settings are reachable from the map dock (Ranks / Settings), so they
+  // are not duplicated here.
   $('#btn-lives').onclick = () => { audio.init(); audio.sfx('click'); openShop('lives'); };
   $('#btn-gold').onclick   = () => { audio.init(); audio.sfx('click'); openShop('coins'); };
-  $('#btn-leader').onclick = () => { audio.init(); audio.sfx('click'); openBoard(); };
-  $('#btn-settings').onclick = () => { audio.init(); audio.sfx('click'); openSettings(); };
 }
 
 export function refreshTopbar() {
