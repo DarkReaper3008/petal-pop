@@ -120,12 +120,18 @@ canvas.addEventListener('pointerdown', (e) => {
   else mapPointerDown(e);
   canvas.setPointerCapture?.(e.pointerId);
 });
-canvas.addEventListener('pointermove', (e) => { if (mode === 'map') mapPointerMove(e); });
+canvas.addEventListener('pointermove', (e) => {
+  if (mode === 'level' && board) board.move(e.clientX, e.clientY);   // swipe-to-swap, no release needed
+  else if (mode === 'map') mapPointerMove(e);
+});
 canvas.addEventListener('pointerup', (e) => {
   if (mode === 'level' && board) board.up(e.clientX, e.clientY);
   else mapPointerUp(e);
 });
-canvas.addEventListener('pointercancel', () => { dragging = false; });
+canvas.addEventListener('pointercancel', () => {
+  dragging = false;
+  if (mode === 'level' && board) board.cancelPress();
+});
 
 /* ── level lifecycle ────────────────────────────────────────────────────── */
 function hud() {

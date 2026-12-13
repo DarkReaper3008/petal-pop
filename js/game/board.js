@@ -52,6 +52,10 @@ export class Board {
     this.pt = 0;
     this.sel = null;
     this.press = null;
+    this.pressPx = 0;
+    this.pressPy = 0;
+    this.pressSwiped = false;   // this press already turned into a swipe swap
+    this.queuedAction = null;   // swap/tap buffered during animations (flushed on idle)
     this.armed = null;          // booster waiting for a target tile
     this.idleT = 0;
     this.hint = null;
@@ -223,23 +227,87 @@ export class Board {
     b.r = ar; b.c = ac;
   }
 
-  /* ── input ────────────────────────────────────────────────────────────── */
+  /* ── input ──────────────────────────────────────────────────────────────
+     No dead time: swipes fire the moment the finger crosses a small pixel
+     threshold (no need to release inside the neighbouring cell), and any
+     move made while swap/clear/fall animations are running is BUFFERED by
+     tile identity and executed the instant the board settles — inputs are
+     never dropped just because an animation is playing. */
+
   down(px, py) {
-    if (this.paused || this.phase !== 'idle') return;
+    if (this.paused) return;
+    // always record the press, even mid-animation, so it can be buffered
     this.press = this.cellAt(px, py);
+    this.pressPx = px;
+    this.pressPy = py;
+    this.pressSwiped = false;
+  }
+
+  /** Finger-drag: once the drag passes ~1/3 of a cell, swap that way NOW. */
+  move(px, py) {
+    if (this.paused || !this.press || this.pressSwiped || this.armed) return;
+    const dx = px - this.pressPx, dy = py - this.pressPy;
+    const tear = Math.max(16, (this.cell || 40) * 0.32);
+    if (Math.hypot(dx, dy) < tear) return;
+    const { r, c } = this.press;
+    const target = Math.abs(dx) >= Math.abs(dy)
+      ? { r, c: c + Math.sign(dx) }
+      : { r: r + Math.sign(dy), c };
+    if (target.r < 0 || target.r >= ROWS || target.c < 0 || target.c >= COLS) return;
+    const ta = this.grid[r]?.[c], tb = this.grid[target.r][target.c];
+    if (!ta || !tb) { this.pressSwiped = true; return; }   // blocked cell: swallow this drag
+    this.pressSwiped = true;
+    if (this.phase === 'idle') this.trySwap({ r, c }, target);
+    else this.queuedAction = { type: 'swap', a: ta, b: tb };   // buffered by tile identity
   }
 
   up(px, py) {
     if (this.paused) return;
     const end = this.cellAt(px, py);
     const start = this.press;
+    const swiped = this.pressSwiped;
     this.press = null;
-    if (!end || this.phase !== 'idle') return;
+    this.pressSwiped = false;
+    if (!end || swiped) return;                 // swipe already fired/buffered in move()
+    if (this.phase !== 'idle') {
+      // released mid-animation without a move() swipe: buffer it, don't drop it
+      if (start && (start.r !== end.r || start.c !== end.c) && adjacent(start, end)) {
+        const ta = this.grid[start.r]?.[start.c], tb = this.grid[end.r]?.[end.c];
+        if (ta && tb) this.queuedAction = { type: 'swap', a: ta, b: tb };
+      } else {
+        const tile = this.grid[end.r]?.[end.c];
+        if (tile) this.queuedAction = { type: 'tap', tile };
+      }
+      return;
+    }
     if (start && (start.r !== end.r || start.c !== end.c) && adjacent(start, end)) {
       this.trySwap(start, end);
       return;
     }
     this.tap(end);
+  }
+
+  /** Pointer cancelled: forget the in-flight press (a buffered action stays). */
+  cancelPress() {
+    this.press = null;
+    this.pressSwiped = false;
+  }
+
+  /** Run a buffered swap/tap. Called the moment the board becomes idle. */
+  flushQueued() {
+    const q = this.queuedAction;
+    if (!q || this.phase !== 'idle' || this.paused || this.armed) return;
+    this.queuedAction = null;
+    if (q.type === 'swap') {
+      const { a, b } = q;
+      if (!a || !b || a.cleared || b.cleared) return;
+      if (this.grid[a.r]?.[a.c] !== a || this.grid[b.r]?.[b.c] !== b) return;  // fell off / replaced
+      if (!adjacent({ r: a.r, c: a.c }, { r: b.r, c: b.c })) return;           // drifted apart
+      this.trySwap({ r: a.r, c: a.c }, { r: b.r, c: b.c });
+    } else if (q.type === 'tap' && q.tile && !q.tile.cleared &&
+               this.grid[q.tile.r]?.[q.tile.c] === q.tile) {
+      this.tap({ r: q.tile.r, c: q.tile.c });
+    }
   }
 
   tap(cell) {
@@ -480,6 +548,7 @@ export class Board {
 
   /** Continue after a rewarded ad on the fail screen: +N moves, back to play. */
   revive(extraMoves = 5) {
+    this.queuedAction = null;
     this.moves += extraMoves;
     this.phase = 'idle';
     this.pt = 0;
@@ -533,13 +602,13 @@ export class Board {
 
     switch (this.phase) {
       case 'swap':
-        if (this.pt >= 0.19) this.resolveSwap();
+        if (this.pt >= 0.15) this.resolveSwap();
         break;
       case 'back':
-        if (this.pt >= 0.19) { this.phase = 'idle'; this.idleT = 0; }
+        if (this.pt >= 0.15) { this.phase = 'idle'; this.idleT = 0; }
         break;
       case 'clear':
-        if (this.pt >= 0.26) {
+        if (this.pt >= 0.22) {
           this.removeCleared();
           this.applyGravity();
           this.phase = 'fall';
@@ -547,7 +616,7 @@ export class Board {
         }
         break;
       case 'fall':
-        if (this.pt >= 0.34) {
+        if (this.pt >= 0.29) {
           const matches = this.findMatches();
           if (matches.size) {
             this.chain++;
@@ -566,6 +635,9 @@ export class Board {
         break;
       default: break;
     }
+
+    // a swipe/tap buffered during the animations fires IMMEDIATELY on settle
+    if (this.phase === 'idle') this.flushQueued();
 
     // idle → hint after a pause
     if (this.phase === 'idle') {
@@ -650,6 +722,13 @@ export class Board {
         roundRect(ctx, ox + cellPos.c * cell + 5, oy + cellPos.r * cell + 5, cell - 10, cell - 10, cell * .2);
         ctx.stroke();
       }
+    }
+
+    // finger-down feedback on the pressed cell (instant response, no lag)
+    if (this.press && this.phase === 'idle') {
+      ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 4;
+      roundRect(ctx, ox + this.press.c * cell + 5, oy + this.press.r * cell + 5, cell - 10, cell - 10, cell * .2);
+      ctx.stroke();
     }
 
     // selection
