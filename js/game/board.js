@@ -731,9 +731,9 @@ export class Board {
       ctx.stroke();
     }
 
-    // selection
+    // selection (ring breathes so the picked tile reads at a glance)
     if (this.sel) {
-      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 5;
+      ctx.strokeStyle = rgba('#ffffff', 0.75 + Math.sin(this.t * 7) * 0.25); ctx.lineWidth = 5;
       roundRect(ctx, ox + this.sel.c * cell + 5, oy + this.sel.r * cell + 5, cell - 10, cell - 10, cell * .2);
       ctx.stroke();
       ctx.strokeStyle = rgba(PAL.leafDeep, .8); ctx.lineWidth = 2;
@@ -760,13 +760,15 @@ export class Board {
       const art = tileArt(t.type, artSize);
       const x = ox + (t.px + 0.5) * cell;
       const y = oy + (t.py + 0.5) * cell;
-      if (t.alpha === 1 && t.scale === 1 && !t.wiggle) {
+      const isSel = this.sel && this.sel.r === t.r && this.sel.c === t.c;
+      if (t.alpha === 1 && t.scale === 1 && !t.wiggle && !isSel) {
         ctx.drawImage(art, x - size / 2, y - size / 2, size, size);
       } else {
         ctx.save();
         ctx.globalAlpha = t.alpha;
         ctx.translate(x, y);
-        if (t.scale !== 1) ctx.scale(t.scale, t.scale);
+        const breathe = isSel ? 1 + Math.sin(this.t * 8) * 0.06 : 1;
+        if (t.scale !== 1 || isSel) ctx.scale(t.scale * breathe, t.scale * breathe);
         if (t.wiggle) ctx.rotate(t.wiggle);
         ctx.drawImage(art, -size / 2, -size / 2, size, size);
         ctx.restore();
@@ -796,17 +798,21 @@ export class Board {
       ctx.restore();
     }
 
-    // floating score
+    // floating score (pops in with a slight overshoot, then drifts/fades)
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     for (const f of this.floats) {
       const a = 1 - f.t / f.life;
+      const popIn = f.t < 0.16 ? 0.6 + (f.t / 0.16) * 0.55 : 1.15 - Math.min(0.15, (f.t - 0.16) * 0.5);
+      ctx.save();
+      ctx.translate(f.x, f.y);
+      ctx.scale(popIn, popIn);
       ctx.font = `900 ${Math.round(cell * .34)}px ui-rounded, system-ui, sans-serif`;
       ctx.lineWidth = 5; ctx.strokeStyle = `rgba(60,80,70,${a * .7})`;
-      ctx.strokeText(f.text, f.x, f.y);
+      ctx.strokeText(f.text, 0, 0);
       ctx.fillStyle = f.color;
       ctx.globalAlpha = a;
-      ctx.fillText(f.text, f.x, f.y);
-      ctx.globalAlpha = 1;
+      ctx.fillText(f.text, 0, 0);
+      ctx.restore();
     }
 
     // banner

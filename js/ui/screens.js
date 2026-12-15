@@ -58,9 +58,21 @@ export function toast(msg, ms = 1900) {
   const el = $('#toast');
   el.textContent = msg;
   show(el);
+  // restart the entrance animation even if the toast was already visible
+  el.style.animation = 'none';
+  void el.offsetWidth;
+  el.style.animation = '';
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => hide(el), ms);
   haptic(10);
+}
+
+/** Retrigger the CSS `bump` micro-animation on an element (number changed). */
+function pop(el, cls = 'bump') {
+  if (!el) return;
+  el.classList.remove(cls);
+  void el.offsetWidth;                    // reflow so the animation restarts
+  el.classList.add(cls);
 }
 
 /* ── top bar ────────────────────────────────────────────────────────────── */
@@ -73,8 +85,11 @@ function wireTopbar() {
 }
 
 export function refreshTopbar() {
-  $('#lives-txt').textContent = `${ST.lives()}/${ST.MAX_LIVES}`;
-  $('#gold-txt').textContent = fmt(ST.S.gold);
+  const livesEl = $('#lives-txt'), goldEl = $('#gold-txt');
+  const livesTxt = `${ST.lives()}/${ST.MAX_LIVES}`;
+  const goldTxt = fmt(ST.S.gold);
+  if (livesEl.textContent !== livesTxt) { livesEl.textContent = livesTxt; pop(livesEl); }
+  if (goldEl.textContent !== goldTxt) { goldEl.textContent = goldTxt; pop(goldEl); }
   const inMs = ST.nextLifeIn();
   $('#lives-timer').textContent = inMs ? `+1 ${fmtClock(inMs)}` : 'full';
   // piggy badge on the dock
@@ -121,9 +136,15 @@ export function setChrome(mode) {
   $('#boosterbar').classList.toggle('hidden', map);
 }
 
+let lastHudScore = -1;
 export function refreshHud({ level, score, target, moves, star2, star3 }) {
   $('#hud-level').textContent = level;
-  $('#score-txt').textContent = fmt(score);
+  const scoreEl = $('#score-txt');
+  if (score !== lastHudScore) {
+    if (lastHudScore >= 0) pop(scoreEl);
+    lastHudScore = score;
+  }
+  scoreEl.textContent = fmt(score);
   $('#target-txt').textContent = fmt(target);
   $('#moves-txt').textContent = moves;
   $('.hud-moves').classList.toggle('low', moves <= 5);
@@ -136,7 +157,10 @@ export function refreshHud({ level, score, target, moves, star2, star3 }) {
 export function refreshBoosters() {
   for (const key of Object.keys(BOOSTERS)) {
     const el = $(`[data-cnt="${key}"]`);
-    if (el) el.textContent = ST.boosterCount(key);
+    if (el) {
+      const n = ST.boosterCount(key);
+      if (el.textContent !== String(n)) { el.textContent = n; pop(el, 'pop'); }
+    }
     const btn = $(`#boosterbar .bst[data-booster="${key}"]`);
     if (btn) btn.classList.toggle('empty', !ST.boosterCount(key));
   }
