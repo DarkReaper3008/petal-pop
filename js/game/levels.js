@@ -3,7 +3,7 @@
    overgrown forest that hides everything you have not unlocked yet).
    ========================================================================== */
 
-import { rng, roundRect, rgba, clamp } from '../core/util.js';
+import { rng, roundRect, rgba, clamp, lerp } from '../core/util.js';
 import { PAL, meadowStrip, nodeArt, canopyArt, iconArt } from '../gfx/sprites.js';
 
 export const COLS = 8;
@@ -127,32 +127,70 @@ export function drawMap(ctx, w, h, scroll, progress, total, time) {
 
     if (state === 'locked') continue;           // drawn under the forest
 
+    // gentle hovering / floating animation (current node floats slightly higher)
+    const hover = Math.sin(time * (state === 'current' ? 2.6 : 1.7) + i * 0.85) * (state === 'current' ? 5 : 3);
+    const ny = p.y + hover;
+
+    // soft grounded shadow that subtly shrinks as the node hovers higher
+    const shadowScale = 1 - hover * 0.015;
+    ctx.save();
+    ctx.fillStyle = 'rgba(58,82,68,.18)';
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y + size * 0.44, size * 0.36 * shadowScale, size * 0.11 * shadowScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
     if (state === 'current') {
+      // expanding golden-white beacon ripple ring
+      const ripple = (time * 0.75) % 1;
+      ctx.save();
+      ctx.strokeStyle = rgba('#f7c873', (1 - ripple) * 0.75);
+      ctx.lineWidth = 4 * (1 - ripple * 0.5);
+      ctx.beginPath();
+      ctx.arc(p.x, ny, size * (0.48 + ripple * 0.45), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
       const pulse = 1 + Math.sin(time * 3) * 0.05;
       ctx.save();
-      ctx.translate(p.x, p.y); ctx.scale(pulse, pulse); ctx.translate(-p.x, -p.y);
-      ctx.globalAlpha = .35 + Math.sin(time * 3) * .12;
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath(); ctx.arc(p.x, p.y, size * .72, 0, 7); ctx.fill();
+      ctx.translate(p.x, ny); ctx.scale(pulse, pulse); ctx.translate(-p.x, -ny);
+      ctx.globalAlpha = .42 + Math.sin(time * 3) * .12;
+      ctx.fillStyle = '#fff8e1';
+      ctx.beginPath(); ctx.arc(p.x, ny, size * .68, 0, 7); ctx.fill();
       ctx.restore();
     }
     // disc + level number + stars baked into one sprite (text rendering is
     // expensive and this used to run for every visible node, every frame)
-    ctx.drawImage(nodeSprite(n, state, size, Math.min(3, starLookup(n))), p.x - size / 2, p.y - size / 2);
+    ctx.drawImage(nodeSprite(n, state, size, Math.min(3, starLookup(n))), p.x - size / 2, ny - size / 2);
 
     // bouncing guide arrow over the current node — "play the next level here"
     if (state === 'current') {
-      const ay = p.y - size * 0.72 + Math.sin(time * 3.2) * 7;
+      const ay = ny - size * 0.74 + Math.sin(time * 3.4) * 6;
       ctx.save();
       ctx.translate(p.x, ay);
       ctx.fillStyle = '#f7c873';
-      ctx.strokeStyle = 'rgba(60,80,70,.55)'; ctx.lineWidth = 2.5;
+      ctx.strokeStyle = 'rgba(60,80,70,.6)'; ctx.lineWidth = 2.5;
       ctx.beginPath();
       ctx.moveTo(0, 14); ctx.lineTo(-15, -8); ctx.lineTo(-6, -8);
       ctx.lineTo(-6, -18); ctx.lineTo(6, -18); ctx.lineTo(6, -8); ctx.lineTo(15, -8);
       ctx.closePath(); ctx.fill(); ctx.stroke();
       ctx.restore();
     }
+  }
+
+  // ── drifting sunlit petals across the open meadow ──────────────────────
+  const petalColors = ['#ffd3e2', '#fff3d6', '#e9f7ec', '#ffffff'];
+  for (let i = 0; i < 12; i++) {
+    const px = ((w * 0.1 + i * 97 + Math.sin(time * 0.55 + i * 1.4) * 36) % (w + 40)) - 20;
+    const py = scroll + ((i * 151 + time * (16 + (i % 4) * 5)) % (h + 60)) - 30;
+    if (py > cut.y + 40) continue;
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(time * (0.7 + (i % 3) * 0.35) + i);
+    ctx.globalAlpha = 0.55;
+    ctx.fillStyle = petalColors[i % petalColors.length];
+    ctx.beginPath(); ctx.ellipse(0, 0, 5.5, 3, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
   }
 
   // ── the overgrown forest hiding future levels ──────────────────────────
@@ -390,44 +428,143 @@ function drawForest(ctx, w, h, scroll, progress, total, first, last, time) {
   }
   ctx.globalAlpha = 1;
 
-  // ══ CANDY CRUSH-STYLE CLOUD PROGRESSION ═══════════════════════════════
-  // Each locked node gets an animated cloud that "clears" when unlocked
+  // ══ ANIMATED VINE BARRIER OVER LOCKED PATH & NODES ════════════════════
+  // Swaying procedural vines physically stretch across the frontier and wrap
+  // each locked node instead of a static blob image.
+  if (progress < total) {
+    const nextPos = nodePos(progress, w);
+    const vx0 = frontier.x, vy0 = frontier.y + 18;
+    const vx1 = nextPos.x, vy1 = nextPos.y - 18;
+    drawVineStrand(ctx, vx0, vy0, vx1, vy1, time, 0, 1.0);
+    drawVineStrand(ctx, 0, vy0 + 48, w, vy0 + 54, time, 1.7, 0.9);
+  }
+
   for (let i = first; i <= last; i++) {
     const n = i + 1;
     if (n <= progress) continue;
     const p = nodePos(i, w);
     const isNext = n === progress + 1;
-
-    // Cloud animation parameters
-    const cloudPulse = 1 + Math.sin(time * 1.5 + i * 0.7) * 0.08;
-    const cloudFloat = Math.sin(time * 0.8 + i * 1.2) * 6;
-    const cloudAlpha = isNext ? 0.95 : 0.75;
-    const cloudScale = isNext ? 1.05 : 1.0;
+    const vineFloat = Math.sin(time * 1.1 + i * 1.1) * 4;
 
     ctx.save();
-    ctx.globalAlpha = cloudAlpha;
-    ctx.translate(p.x, p.y + cloudFloat);
-    ctx.scale(cloudScale * cloudPulse, cloudScale * cloudPulse);
+    ctx.translate(p.x, p.y + vineFloat);
 
-    // Draw the canopy cloud
-    const art = canopyArt(190, i + 1);
-    ctx.drawImage(art, -95, -95, 190, 190);
+    // soft mossy shadow pad behind the vine wreath
+    ctx.fillStyle = 'rgba(42,68,52,.42)';
+    ctx.beginPath(); ctx.arc(0, 4, isNext ? 54 : 46, 0, Math.PI * 2); ctx.fill();
 
-    // Lock icon with pulse animation
-    const lockPulse = 1 + Math.sin(time * 2 + i) * 0.15;
-    ctx.translate(0, 0);
+    // woven animated vine wreath wrapping the locked node
+    const strands = isNext ? 3 : 2;
+    const radius = isNext ? 48 : 42;
+    for (let s = 0; s < strands; s++) {
+      const sway = Math.sin(time * 1.8 + i * 0.9 + s * 2.1) * 0.08;
+      ctx.save();
+      ctx.rotate(sway + s * 0.85);
+      ctx.strokeStyle = s % 2 === 0 ? '#4e7c5f' : '#639a74';
+      ctx.lineWidth = s === 0 ? 9 : 6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      for (let a = 0; a <= Math.PI * 2 + 0.2; a += 0.32) {
+        const wobble = Math.sin(a * 3 + time * 2.1 + s) * 5;
+        const rr = radius + wobble;
+        const x = Math.cos(a) * rr, y = Math.sin(a) * rr;
+        if (a === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+
+      // swaying leaves & tiny buds along the wreath
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2 + time * 0.12 * (s % 2 ? -1 : 1);
+        const lx = Math.cos(a) * radius, ly = Math.sin(a) * radius;
+        const leafSway = Math.sin(time * 2.6 + k + i) * 0.22;
+        ctx.save();
+        ctx.translate(lx, ly);
+        ctx.rotate(a + 0.6 + leafSway);
+        ctx.fillStyle = (k + s) % 2 === 0 ? '#8fc79a' : '#5f9b73';
+        ctx.beginPath(); ctx.ellipse(0, -8, 9, 4.5, 0, 0, Math.PI * 2); ctx.fill();
+        if (k % 3 === 0 && isNext) {
+          ctx.fillStyle = k === 0 ? '#f2a3b8' : '#ffe08a';
+          ctx.beginPath(); ctx.arc(4, 2, 4, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    // crisp center lock badge
+    const lockPulse = 1 + Math.sin(time * 2.4 + i) * 0.08;
     ctx.scale(lockPulse, lockPulse);
-    ctx.drawImage(iconArt('lock', 34), -17, -17, 34, 34);
+    ctx.fillStyle = 'rgba(255,255,255,.92)';
+    ctx.beginPath(); ctx.arc(0, 0, isNext ? 22 : 18, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(78,124,95,.65)'; ctx.lineWidth = 2.5;
+    ctx.stroke();
+    ctx.drawImage(iconArt('lock', 26), -13, -13, 26, 26);
     ctx.restore();
 
-    // "Level X" label below the cloud for the next unlockable
+    // pill label for the next unlockable level
     if (isNext) {
-      ctx.font = `700 14px ui-rounded, system-ui, sans-serif`;
-      ctx.fillStyle = 'rgba(77,91,83,.9)';
-      ctx.textAlign = 'center';
-      ctx.fillText(`Level ${n} clears the path`, p.x, p.y + 115 + cloudFloat);
+      const labelY = p.y + 72 + vineFloat;
+      const text = `Level ${n} clears the vines`;
+      ctx.save();
+      ctx.font = `800 13px ui-rounded, system-ui, sans-serif`;
+      const tw = ctx.measureText(text).width;
+      const pw = tw + 22, ph = 26;
+      ctx.fillStyle = 'rgba(255,255,255,.92)';
+      roundRect(ctx, p.x - pw / 2, labelY - ph / 2, pw, ph, 13);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(78,124,95,.45)'; ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = PAL.forestDark;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(text, p.x, labelY + 0.5);
+      ctx.restore();
     }
   }
+}
+
+/** Draws a single living, swaying vine with leaves along the path between two points. */
+function drawVineStrand(ctx, x0, y0, x1, y1, time, phase, scale = 1) {
+  const segs = 12;
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // vine shadow
+  ctx.strokeStyle = 'rgba(34,56,43,.32)';
+  ctx.lineWidth = 11 * scale;
+  ctx.beginPath();
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs;
+    const x = lerp(x0, x1, t) + Math.sin(t * 5 + time * 1.4 + phase) * 8;
+    const y = lerp(y0, y1, t) + Math.cos(t * 4 + time * 1.2 + phase) * 10 + 4;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+
+  // main stem
+  ctx.strokeStyle = '#4e7c5f';
+  ctx.lineWidth = 8 * scale;
+  ctx.stroke();
+
+  // lighter highlight tendril
+  ctx.strokeStyle = '#8fc79a';
+  ctx.lineWidth = 3 * scale;
+  ctx.stroke();
+
+  // swaying leaves attached along the vine
+  for (let i = 1; i < segs; i += 2) {
+    const t = i / segs;
+    const x = lerp(x0, x1, t) + Math.sin(t * 5 + time * 1.4 + phase) * 8;
+    const y = lerp(y0, y1, t) + Math.cos(t * 4 + time * 1.2 + phase) * 10;
+    const sway = Math.sin(time * 2.2 + i + phase) * 0.25;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate((i % 4 === 1 ? -0.9 : 0.9) + sway);
+    ctx.fillStyle = i % 4 === 1 ? '#79ab86' : '#8fc79a';
+    ctx.beginPath(); ctx.ellipse(0, -10 * scale, 10 * scale, 5 * scale, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+  ctx.restore();
 }
 
 // Cloud interaction state (set by main.js on tap)
