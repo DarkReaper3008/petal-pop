@@ -279,46 +279,24 @@ const GLYPHS = { leaf: glyphLeaf, flower: glyphFlower, berry: glyphBerry, mushro
 
 /* ══ PUBLIC: TILE SPRITE ═════════════════════════════════════════════════ */
 
-/** A playable tile: pastel rounded square + handcrafted nature glyph. */
+/** A playable tile: pure floating handcrafted nature glyph (no outer box). */
 export function tileArt(type, size = 64) {
   const t = TILES[type] || TILES.leaf;
   return sprite(`tile:${type}@${size}`, size, size, (ctx, w, h) => {
-    const r = w * 0.27;
-    // soft grounded shadow
-    ctx.save();
-    ctx.globalAlpha = 0.20; ctx.fillStyle = '#334a3e';
-    roundRect(ctx, w * .06, w * .12, w * .88, w * .85, r); ctx.fill();
-    ctx.restore();
+    const cx = w / 2;
+    const cy = h / 2;
+    // soft subtle ambient glow behind each piece so it pops off the board
+    const halo = ctx.createRadialGradient(cx, cy + h * 0.04, w * 0.06, cx, cy, w * 0.44);
+    halo.addColorStop(0, rgba(t.light, 0.52));
+    halo.addColorStop(0.65, rgba(t.base, 0.16));
+    halo.addColorStop(1, rgba(t.base, 0));
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(cx, cy, w * 0.44, 0, Math.PI * 2);
+    ctx.fill();
 
-    // base tile gradient
-    const g = ctx.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, t.light);
-    g.addColorStop(0.45, t.base);
-    g.addColorStop(1, t.base);
-    ctx.fillStyle = g;
-    roundRect(ctx, w * .04, w * .035, w * .92, h * .91, r); ctx.fill();
-
-    // glossy bevel & bottom lip
-    ctx.save();
-    roundRect(ctx, w * .04, w * .035, w * .92, h * .91, r); ctx.clip();
-    const gloss = ctx.createLinearGradient(0, h * .04, 0, h * .40);
-    gloss.addColorStop(0, rgba('#ffffff', 0.65));
-    gloss.addColorStop(1, rgba('#ffffff', 0.08));
-    ctx.fillStyle = gloss;
-    roundRect(ctx, w * .09, w * .075, w * .82, h * .30, r * .68); ctx.fill();
-
-    const lip = ctx.createLinearGradient(0, h * .65, 0, h);
-    lip.addColorStop(0, rgba(t.deep, 0));
-    lip.addColorStop(1, rgba(t.deep, 0.36));
-    ctx.fillStyle = lip;
-    ctx.fillRect(0, h * .65, w, h * .35);
-    ctx.restore();
-
-    // crisp rim highlight
-    ctx.strokeStyle = rgba('#ffffff', 0.72); ctx.lineWidth = Math.max(1.2, w * .022);
-    roundRect(ctx, w * .05, w * .045, w * .90, h * .89, r); ctx.stroke();
-
-    GLYPHS[type](ctx, w, w / 2, h / 2, t.deep, t.light);
+    // draw the nature glyph scaled up so it fills the cell without a box frame
+    GLYPHS[type](ctx, w * 1.32, cx, cy, t.deep, t.light);
   });
 }
 
