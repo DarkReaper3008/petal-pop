@@ -713,13 +713,18 @@ export class Board {
       ctx.drawImage(art, ox + c * cell + cell * .04, oy + r * cell + cell * .04, cell * .92, cell * .92);
     }
 
-    // hint glow
+    // hint glow (dual-layer breathing halo)
     if (this.hint && this.phase === 'idle') {
-      const pulse = 0.45 + Math.sin(this.t * 5) * 0.25;
+      const wave = 0.5 + Math.sin(this.t * 5) * 0.5;
       for (const cellPos of this.hint) {
-        ctx.strokeStyle = rgba('#f7c873', pulse);
-        ctx.lineWidth = 4;
-        roundRect(ctx, ox + cellPos.c * cell + 5, oy + cellPos.r * cell + 5, cell - 10, cell - 10, cell * .2);
+        const hx = ox + cellPos.c * cell + 4, hy = oy + cellPos.r * cell + 4, hw = cell - 8, hh = cell - 8;
+        ctx.strokeStyle = rgba('#f7c873', 0.25 + wave * 0.35);
+        ctx.lineWidth = 7;
+        roundRect(ctx, hx, hy, hw, hh, cell * .22);
+        ctx.stroke();
+        ctx.strokeStyle = rgba('#fff3d6', 0.55 + wave * 0.4);
+        ctx.lineWidth = 2.5;
+        roundRect(ctx, hx, hy, hw, hh, cell * .22);
         ctx.stroke();
       }
     }

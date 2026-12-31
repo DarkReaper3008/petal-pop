@@ -72,69 +72,142 @@ function sprite(key, w, h, paint) {
 /* ══ TILE GLYPHS ═════════════════════════════════════════════════════════ */
 
 function glyphLeaf(ctx, s, cx, cy, deep, light) {
-  ctx.save(); ctx.translate(cx, cy); ctx.rotate(-0.55);
-  const w = s * 0.27, h = s * 0.34;
+  ctx.save(); ctx.translate(cx, cy); ctx.rotate(-0.52);
+  const w = s * 0.28, h = s * 0.35;
+  // soft grounding shadow
+  ctx.save(); ctx.translate(0, s * 0.035); ctx.globalAlpha = 0.22; ctx.fillStyle = '#2d4e39';
   ctx.beginPath();
   ctx.moveTo(0, -h);
   ctx.bezierCurveTo(w, -h * .45, w, h * .45, 0, h);
   ctx.bezierCurveTo(-w, h * .45, -w, -h * .45, 0, -h);
-  ctx.fillStyle = deep; ctx.fill();
-  ctx.strokeStyle = light; ctx.lineWidth = s * 0.035; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(0, -h * .82); ctx.lineTo(0, h * .7); ctx.stroke();
-  ctx.lineWidth = s * 0.022;
+  ctx.fill(); ctx.restore();
+  // leaf body gradient
+  const lg = ctx.createLinearGradient(-w, -h, w, h);
+  lg.addColorStop(0, '#78be8b');
+  lg.addColorStop(0.5, deep);
+  lg.addColorStop(1, '#447d57');
+  ctx.beginPath();
+  ctx.moveTo(0, -h);
+  ctx.bezierCurveTo(w, -h * .45, w, h * .45, 0, h);
+  ctx.bezierCurveTo(-w, h * .45, -w, -h * .45, 0, -h);
+  ctx.fillStyle = lg; ctx.fill();
+  // glossy half-sheen
+  ctx.save(); ctx.clip();
+  ctx.fillStyle = rgba('#ffffff', 0.16);
+  ctx.beginPath(); ctx.ellipse(-w * 0.38, -h * 0.15, w * 0.45, h * 0.72, 0.1, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+  // crisp vein lines
+  ctx.strokeStyle = rgba(light, 0.92); ctx.lineWidth = s * 0.032; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(0, -h * .80); ctx.lineTo(0, h * .76); ctx.stroke();
+  ctx.lineWidth = s * 0.02;
   for (let i = -1; i <= 1; i++) {
-    const y = i * h * 0.34;
-    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w * .55 * (i ? 1 : 1.1), y - h * .18); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(-w * .55, y - h * .18); ctx.stroke();
+    const y = i * h * 0.32;
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w * .54 * (i ? 1 : 1.1), y - h * .18); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(-w * .54, y - h * .18); ctx.stroke();
   }
   ctx.restore();
 }
 
 function glyphFlower(ctx, s, cx, cy, deep, light) {
   ctx.save(); ctx.translate(cx, cy);
-  ctx.fillStyle = deep;
+  // grounding shadow
+  ctx.save(); ctx.translate(0, s * 0.035); ctx.globalAlpha = 0.20; ctx.fillStyle = '#6e344b';
   for (let i = 0; i < 5; i++) {
     ctx.save(); ctx.rotate((i / 5) * Math.PI * 2 - Math.PI / 2);
-    ctx.beginPath(); ctx.ellipse(0, -s * 0.20, s * 0.115, s * 0.185, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(0, -s * 0.19, s * 0.118, s * 0.188, 0, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
   }
-  ctx.fillStyle = light;
-  ctx.beginPath(); ctx.arc(0, 0, s * 0.115, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = rgba('#dfa641', .9);
+  ctx.restore();
+  // layered petals with gradient
   for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * Math.PI * 2;
-    ctx.beginPath(); ctx.arc(Math.cos(a) * s * .05, Math.sin(a) * s * .05, s * .018, 0, 7); ctx.fill();
+    ctx.save(); ctx.rotate((i / 5) * Math.PI * 2 - Math.PI / 2);
+    const pg = ctx.createLinearGradient(0, -s * 0.38, 0, -s * 0.02);
+    pg.addColorStop(0, '#ffadc8');
+    pg.addColorStop(0.55, deep);
+    pg.addColorStop(1, '#c95e87');
+    ctx.fillStyle = pg;
+    ctx.beginPath(); ctx.ellipse(0, -s * 0.195, s * 0.118, s * 0.188, 0, 0, Math.PI * 2); ctx.fill();
+    // petal highlight
+    ctx.fillStyle = rgba('#ffffff', 0.32);
+    ctx.beginPath(); ctx.ellipse(-s * 0.028, -s * 0.24, s * 0.042, s * 0.08, -0.2, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+  // glowing center
+  const cg = ctx.createRadialGradient(-s * 0.03, -s * 0.03, s * 0.01, 0, 0, s * 0.125);
+  cg.addColorStop(0, '#fff9d6');
+  cg.addColorStop(0.6, '#ffe08a');
+  cg.addColorStop(1, '#e39e30');
+  ctx.fillStyle = cg;
+  ctx.beginPath(); ctx.arc(0, 0, s * 0.118, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = rgba('#fff', 0.55);
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2 - Math.PI / 2;
+    ctx.beginPath(); ctx.arc(Math.cos(a) * s * .055, Math.sin(a) * s * .055, s * .017, 0, 7); ctx.fill();
   }
   ctx.restore();
 }
 
 function glyphBerry(ctx, s, cx, cy, deep, light) {
   ctx.save(); ctx.translate(cx, cy);
-  const r = s * 0.145;
-  ctx.fillStyle = deep;
-  const pts = [[-.13, .10], [.13, .10], [0, -.11]];
+  const r = s * 0.152;
+  const pts = [[-.135, .10], [.135, .10], [0, -.105]];
+  // grounding shadow
+  ctx.save(); ctx.translate(0, s * 0.038); ctx.globalAlpha = 0.22; ctx.fillStyle = '#6e2d22';
   for (const [x, y] of pts) { ctx.beginPath(); ctx.arc(x * s, y * s, r, 0, Math.PI * 2); ctx.fill(); }
-  ctx.fillStyle = rgba('#ffffff', .55);
-  for (const [x, y] of pts) { ctx.beginPath(); ctx.arc(x * s - r * .3, y * s - r * .35, r * .28, 0, Math.PI * 2); ctx.fill(); }
-  // little leaf on top
+  ctx.restore();
+  // juicy spheres
+  for (const [x, y] of pts) {
+    const bx = x * s, by = y * s;
+    const bg = ctx.createRadialGradient(bx - r * 0.35, by - r * 0.35, r * 0.1, bx, by, r * 1.1);
+    bg.addColorStop(0, '#ffae99');
+    bg.addColorStop(0.55, deep);
+    bg.addColorStop(1, '#bf5741');
+    ctx.fillStyle = bg;
+    ctx.beginPath(); ctx.arc(bx, by, r, 0, Math.PI * 2); ctx.fill();
+    // crisp specular dot
+    ctx.fillStyle = rgba('#ffffff', 0.72);
+    ctx.beginPath(); ctx.ellipse(bx - r * 0.32, by - r * 0.34, r * 0.3, r * 0.22, -0.5, 0, Math.PI * 2); ctx.fill();
+  }
+  // twin leaves on top
+  ctx.save(); ctx.translate(0, -s * .26);
   ctx.fillStyle = PAL.leafDeep;
-  ctx.save(); ctx.translate(0, -s * .27); ctx.rotate(.6);
-  ctx.beginPath(); ctx.ellipse(0, 0, s * .10, s * .05, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.save(); ctx.rotate(-0.45); ctx.beginPath(); ctx.ellipse(-s * .05, 0, s * .09, s * .045, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+  ctx.fillStyle = '#6fba82';
+  ctx.save(); ctx.rotate(0.52); ctx.beginPath(); ctx.ellipse(s * .05, 0, s * .095, s * .048, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
   ctx.restore();
   ctx.restore();
 }
 
 function glyphMushroom(ctx, s, cx, cy, deep, light) {
   ctx.save(); ctx.translate(cx, cy);
-  ctx.fillStyle = light;
-  roundRect(ctx, -s * .10, -s * .02, s * .20, s * .30, s * .07); ctx.fill();
-  ctx.fillStyle = deep;
+  // grounding shadow
+  ctx.save(); ctx.translate(0, s * 0.036); ctx.globalAlpha = 0.20; ctx.fillStyle = '#6e4e1c';
+  roundRect(ctx, -s * .105, -s * .02, s * .21, s * .30, s * .075); ctx.fill();
   ctx.beginPath();
-  ctx.moveTo(-s * .30, s * .02);
-  ctx.bezierCurveTo(-s * .30, -s * .30, s * .30, -s * .30, s * .30, s * .02);
+  ctx.moveTo(-s * .31, s * .02);
+  ctx.bezierCurveTo(-s * .31, -s * .31, s * .31, -s * .31, s * .31, s * .02);
   ctx.closePath(); ctx.fill();
-  ctx.fillStyle = rgba('#ffffff', .75);
-  for (const [x, y, r] of [[-.15, -.08, .055], [.10, -.13, .045], [.17, -.02, .035], [-.03, -.04, .03]]) {
+  ctx.restore();
+  // stem with shading
+  const sg = ctx.createLinearGradient(-s * .1, 0, s * .1, 0);
+  sg.addColorStop(0, '#fffaf0');
+  sg.addColorStop(0.65, light);
+  sg.addColorStop(1, '#e6d3ad');
+  ctx.fillStyle = sg;
+  roundRect(ctx, -s * .105, -s * .02, s * .21, s * .30, s * .075); ctx.fill();
+  // cap with warm dome gradient
+  const cg = ctx.createRadialGradient(-s * .08, -s * .16, s * .03, 0, -s * .06, s * .34);
+  cg.addColorStop(0, '#ffd485');
+  cg.addColorStop(0.55, deep);
+  cg.addColorStop(1, '#be7e22');
+  ctx.fillStyle = cg;
+  ctx.beginPath();
+  ctx.moveTo(-s * .31, s * .02);
+  ctx.bezierCurveTo(-s * .31, -s * .31, s * .31, -s * .31, s * .31, s * .02);
+  ctx.closePath(); ctx.fill();
+  // soft spots
+  ctx.fillStyle = rgba('#ffffff', 0.82);
+  for (const [x, y, r] of [[-.15, -.08, .056], [.10, -.135, .048], [.175, -.02, .036], [-.025, -.04, .032]]) {
     ctx.beginPath(); ctx.arc(x * s, y * s, r * s, 0, Math.PI * 2); ctx.fill();
   }
   ctx.restore();
@@ -142,34 +215,63 @@ function glyphMushroom(ctx, s, cx, cy, deep, light) {
 
 function glyphAcorn(ctx, s, cx, cy, deep, light) {
   ctx.save(); ctx.translate(cx, cy);
-  ctx.fillStyle = deep;
-  ctx.beginPath(); ctx.ellipse(0, s * .07, s * .20, s * .25, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#8d6c48';
-  ctx.beginPath(); ctx.ellipse(0, -s * .12, s * .24, s * .16, 0, Math.PI, Math.PI * 2); ctx.fill();
-  roundRect(ctx, -s * .23, -s * .13, s * .46, s * .09, s * .04); ctx.fill();
-  ctx.strokeStyle = rgba('#5f4630', .55); ctx.lineWidth = s * .022;
+  // grounding shadow
+  ctx.save(); ctx.translate(0, s * 0.036); ctx.globalAlpha = 0.22; ctx.fillStyle = '#4a3520';
+  ctx.beginPath(); ctx.ellipse(0, s * .075, s * .205, s * .25, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+  // nut body gradient
+  const ng = ctx.createRadialGradient(-s * .06, s * .02, s * .02, 0, s * .08, s * .28);
+  ng.addColorStop(0, '#cfa97e');
+  ng.addColorStop(0.55, deep);
+  ng.addColorStop(1, '#7a5937');
+  ctx.fillStyle = ng;
+  ctx.beginPath(); ctx.ellipse(0, s * .075, s * .205, s * .25, 0, 0, Math.PI * 2); ctx.fill();
+  // cap gradient
+  const cg = ctx.createLinearGradient(0, -s * .28, 0, -s * .04);
+  cg.addColorStop(0, '#a37f57');
+  cg.addColorStop(1, '#6d4f32');
+  ctx.fillStyle = cg;
+  ctx.beginPath(); ctx.ellipse(0, -s * .12, s * .245, s * .16, 0, Math.PI, Math.PI * 2); ctx.fill();
+  roundRect(ctx, -s * .235, -s * .13, s * .47, s * .09, s * .04); ctx.fill();
+  // woven crosshatch
+  ctx.strokeStyle = rgba('#4a3420', 0.48); ctx.lineWidth = s * .02; ctx.lineCap = 'round';
   for (let i = -1; i <= 1; i++) {
-    ctx.beginPath(); ctx.moveTo(i * s * .11, -s * .24); ctx.lineTo(i * s * .11, -s * .13); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(i * s * .11, -s * .24); ctx.lineTo(i * s * .11, -s * .12); ctx.stroke();
   }
-  ctx.fillStyle = '#6f5337';
+  ctx.fillStyle = '#5e442c';
   roundRect(ctx, -s * .03, -s * .34, s * .06, s * .12, s * .03); ctx.fill();
-  ctx.fillStyle = rgba('#ffffff', .35);
-  ctx.beginPath(); ctx.ellipse(-s * .07, s * .10, s * .05, s * .09, -.5, 0, 7); ctx.fill();
+  // glossy highlight
+  ctx.fillStyle = rgba('#ffffff', 0.42);
+  ctx.beginPath(); ctx.ellipse(-s * .075, s * .09, s * .048, s * .095, -0.45, 0, 7); ctx.fill();
   ctx.restore();
 }
 
 function glyphDew(ctx, s, cx, cy, deep, light) {
   ctx.save(); ctx.translate(cx, cy);
-  ctx.fillStyle = deep;
+  // grounding shadow
+  ctx.save(); ctx.translate(0, s * 0.036); ctx.globalAlpha = 0.22; ctx.fillStyle = '#2c5b82';
   ctx.beginPath();
   ctx.moveTo(0, -s * .34);
-  ctx.bezierCurveTo(s * .26, -s * .04, s * .24, s * .24, 0, s * .24);
-  ctx.bezierCurveTo(-s * .24, s * .24, -s * .26, -s * .04, 0, -s * .34);
+  ctx.bezierCurveTo(s * .265, -s * .04, s * .245, s * .245, 0, s * .245);
+  ctx.bezierCurveTo(-s * .245, s * .245, -s * .265, -s * .04, 0, -s * .34);
   ctx.closePath(); ctx.fill();
-  ctx.fillStyle = rgba('#ffffff', .7);
-  ctx.beginPath(); ctx.ellipse(-s * .07, s * .04, s * .05, s * .08, -.5, 0, 7); ctx.fill();
-  ctx.fillStyle = rgba('#ffffff', .45);
-  ctx.beginPath(); ctx.arc(s * .08, s * .12, s * .03, 0, 7); ctx.fill();
+  ctx.restore();
+  // crystal water gradient
+  const dg = ctx.createRadialGradient(-s * .06, s * .02, s * .02, 0, s * .04, s * .32);
+  dg.addColorStop(0, '#c2e8ff');
+  dg.addColorStop(0.5, deep);
+  dg.addColorStop(1, '#4180b8');
+  ctx.fillStyle = dg;
+  ctx.beginPath();
+  ctx.moveTo(0, -s * .34);
+  ctx.bezierCurveTo(s * .265, -s * .04, s * .245, s * .245, 0, s * .245);
+  ctx.bezierCurveTo(-s * .245, s * .245, -s * .265, -s * .04, 0, -s * .34);
+  ctx.closePath(); ctx.fill();
+  // specular highlights
+  ctx.fillStyle = rgba('#ffffff', 0.80);
+  ctx.beginPath(); ctx.ellipse(-s * .075, s * .03, s * .048, s * .085, -0.45, 0, 7); ctx.fill();
+  ctx.fillStyle = rgba('#ffffff', 0.55);
+  ctx.beginPath(); ctx.arc(s * .08, s * .115, s * .032, 0, 7); ctx.fill();
   ctx.restore();
 }
 
@@ -177,40 +279,44 @@ const GLYPHS = { leaf: glyphLeaf, flower: glyphFlower, berry: glyphBerry, mushro
 
 /* ══ PUBLIC: TILE SPRITE ═════════════════════════════════════════════════ */
 
-/** A playable tile: pastel rounded square + nature glyph. */
+/** A playable tile: pastel rounded square + handcrafted nature glyph. */
 export function tileArt(type, size = 64) {
   const t = TILES[type] || TILES.leaf;
   return sprite(`tile:${type}@${size}`, size, size, (ctx, w, h) => {
-    const r = w * 0.26;
-    // drop shadow baked in (cheap: one blurred ellipse substitute)
+    const r = w * 0.27;
+    // soft grounded shadow
     ctx.save();
-    ctx.globalAlpha = .16; ctx.fillStyle = '#3d5548';
-    roundRect(ctx, w * .07, w * .12, w * .86, w * .86, r); ctx.fill();
+    ctx.globalAlpha = 0.20; ctx.fillStyle = '#334a3e';
+    roundRect(ctx, w * .06, w * .12, w * .88, w * .85, r); ctx.fill();
     ctx.restore();
 
+    // base tile gradient
     const g = ctx.createLinearGradient(0, 0, 0, h);
     g.addColorStop(0, t.light);
-    g.addColorStop(.55, t.base);
+    g.addColorStop(0.45, t.base);
     g.addColorStop(1, t.base);
     ctx.fillStyle = g;
-    roundRect(ctx, w * .04, w * .04, w * .92, h * .92, r); ctx.fill();
+    roundRect(ctx, w * .04, w * .035, w * .92, h * .91, r); ctx.fill();
 
-    // glossy top edge
+    // glossy bevel & bottom lip
     ctx.save();
-    roundRect(ctx, w * .04, w * .04, w * .92, h * .92, r); ctx.clip();
-    ctx.fillStyle = rgba('#ffffff', .45);
-    roundRect(ctx, w * .10, w * .09, w * .80, h * .30, r * .7); ctx.fill();
-    // soft bottom shade
-    const g2 = ctx.createLinearGradient(0, h * .6, 0, h);
-    g2.addColorStop(0, rgba(t.deep, 0));
-    g2.addColorStop(1, rgba(t.deep, .30));
-    ctx.fillStyle = g2;
-    ctx.fillRect(0, h * .6, w, h * .4);
+    roundRect(ctx, w * .04, w * .035, w * .92, h * .91, r); ctx.clip();
+    const gloss = ctx.createLinearGradient(0, h * .04, 0, h * .40);
+    gloss.addColorStop(0, rgba('#ffffff', 0.65));
+    gloss.addColorStop(1, rgba('#ffffff', 0.08));
+    ctx.fillStyle = gloss;
+    roundRect(ctx, w * .09, w * .075, w * .82, h * .30, r * .68); ctx.fill();
+
+    const lip = ctx.createLinearGradient(0, h * .65, 0, h);
+    lip.addColorStop(0, rgba(t.deep, 0));
+    lip.addColorStop(1, rgba(t.deep, 0.36));
+    ctx.fillStyle = lip;
+    ctx.fillRect(0, h * .65, w, h * .35);
     ctx.restore();
 
-    // inner border
-    ctx.strokeStyle = rgba('#ffffff', .55); ctx.lineWidth = Math.max(1, w * .02);
-    roundRect(ctx, w * .05, w * .05, w * .90, h * .90, r); ctx.stroke();
+    // crisp rim highlight
+    ctx.strokeStyle = rgba('#ffffff', 0.72); ctx.lineWidth = Math.max(1.2, w * .022);
+    roundRect(ctx, w * .05, w * .045, w * .90, h * .89, r); ctx.stroke();
 
     GLYPHS[type](ctx, w, w / 2, h / 2, t.deep, t.light);
   });

@@ -74,21 +74,26 @@ button,input{ font-family:inherit; color:inherit; }
 
 .pill{
   display:flex; align-items:center; gap:7px;
-  padding:7px 13px; border:none; border-radius:999px;
-  background:rgba(255,255,255,.86); box-shadow:var(--shadow-sm);
+  padding:7px 14px; border:1px solid rgba(255,255,255,.78); border-radius:999px;
+  background:rgba(255,255,255,.82);
+  backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+  box-shadow:var(--shadow-sm), inset 0 1px 0 rgba(255,255,255,.95);
   font-weight:800; font-size:15px; cursor:pointer;
-  transition:transform .18s cubic-bezier(.3,1.6,.5,1), box-shadow .2s ease;
+  transition:transform .18s cubic-bezier(.3,1.6,.5,1), box-shadow .2s ease, background .2s ease;
 }
-.pill:hover{ transform:translateY(-1px); box-shadow:var(--shadow); }
+.pill:hover{ transform:translateY(-1px); background:rgba(255,255,255,.94); box-shadow:var(--shadow), inset 0 1px 0 #fff; }
+.pill:active{ transform:scale(.95); }
 .pill #lives-timer{ font-size:11px; font-weight:700; color:var(--ink-soft); }
 .round{
-  width:42px; height:42px; border:none; border-radius:50%;
-  background:rgba(255,255,255,.9); box-shadow:var(--shadow-sm);
+  width:42px; height:42px; border:1px solid rgba(255,255,255,.8); border-radius:50%;
+  background:rgba(255,255,255,.84);
+  backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+  box-shadow:var(--shadow-sm), inset 0 1px 0 rgba(255,255,255,.95);
   display:grid; place-items:center; cursor:pointer;
-  transition:transform .18s cubic-bezier(.3,1.6,.5,1), box-shadow .2s ease;
+  transition:transform .18s cubic-bezier(.3,1.6,.5,1), box-shadow .2s ease, background .2s ease;
 }
-.round:hover{ transform:translateY(-1px); box-shadow:var(--shadow); }
-.round:active{ transform:scale(.93); }
+.round:hover{ transform:translateY(-1px); background:rgba(255,255,255,.96); box-shadow:var(--shadow), inset 0 1px 0 #fff; }
+.round:active{ transform:scale(.92); }
 
 .hud-level{ text-align:center; line-height:1; min-width:52px; }
 .hud-level small{ display:block; font-size:9px; letter-spacing:.14em; color:var(--ink-soft); }
@@ -128,12 +133,14 @@ button,input{ font-family:inherit; color:inherit; }
   padding:10px 12px calc(12px + env(safe-area-inset-bottom));
 }
 .bst{
-  position:relative; width:58px; height:58px; border:none; border-radius:20px;
-  background:rgba(255,255,255,.9); box-shadow:var(--shadow-sm); cursor:pointer;
+  position:relative; width:58px; height:58px; border:1px solid rgba(255,255,255,.82); border-radius:20px;
+  background:rgba(255,255,255,.84);
+  backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+  box-shadow:var(--shadow-sm), inset 0 1px 0 rgba(255,255,255,.95); cursor:pointer;
   display:grid; place-items:center;
-  transition:transform .18s cubic-bezier(.3,1.6,.5,1), box-shadow .2s ease;
+  transition:transform .18s cubic-bezier(.3,1.6,.5,1), box-shadow .2s ease, background .2s ease;
 }
-.bst:hover{ transform:translateY(-2px); box-shadow:var(--shadow); }
+.bst:hover{ transform:translateY(-3px); background:rgba(255,255,255,.96); box-shadow:var(--shadow), inset 0 1px 0 #fff; }
 .bst .ico{ width:30px; height:30px; }
 .bst .cnt{
   position:absolute; top:-6px; right:-6px; min-width:22px; height:22px;
@@ -143,7 +150,7 @@ button,input{ font-family:inherit; color:inherit; }
 }
 .bst.empty{ opacity:.4; }
 .bst.armed{ outline:3px solid var(--sun); transform:translateY(-4px); animation:armedPulse 1s ease-in-out infinite alternate; }
-.bst:active{ transform:scale(.94); }
+.bst:active{ transform:scale(.92); }
 
 /* ── bottom dock (map) ─────────────────────────────────────────────────── */
 #dock{
@@ -170,15 +177,17 @@ button,input{ font-family:inherit; color:inherit; }
   display:flex; align-items:center; justify-content:center;
   padding:18px;
   background:rgba(60,80,70,.32);
-  backdrop-filter:blur(3px);
-  -webkit-backdrop-filter:blur(3px);
+  backdrop-filter:blur(5px);
+  -webkit-backdrop-filter:blur(5px);
   animation:fade .18s ease;
 }
 .card{
   position:relative; width:min(430px,100%); max-height:92%;
   overflow:auto; -webkit-overflow-scrolling:touch;
-  background:var(--card); border-radius:var(--r-lg);
-  box-shadow:var(--shadow); padding:22px;
+  background:rgba(255,255,255,.94);
+  border:1px solid rgba(255,255,255,.92);
+  border-radius:var(--r-lg);
+  box-shadow:0 18px 44px rgba(58,82,68,.22), inset 0 1px 0 #fff; padding:22px;
   animation:pop .22s cubic-bezier(.2,1.4,.4,1);
 }
 .card.narrow{ width:min(340px,100%); }
