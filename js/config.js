@@ -28,12 +28,13 @@ const DEFAULTS = {
   },
   ads: {
     enabled: true,
-    adsenseClient: '',        // e.g. 'ca-pub-1234567890123456'
-    bannerSlot: '',           // numeric AdSense display ad unit ID
-    h5GamesAds: false,        // true after H5 Games Ads is approved for your account
-    showDemoSlots: true,      // show clearly-labelled demo banner / demo ads when unconfigured
+    adsenseClient: 'ca-pub-6975202526257759',   // publisher ID from your AdSense account
+    bannerSlot: '8200787434',                    // numeric display ad unit ID (first unit)
+    // h5GamesAds: false,                         // uncomment & set true after H5 Games Ads approval
+    // secondAdSlot: '9606202598',               // optional second slot ID for a different placement
+    showDemoSlots: false,                        // set false so banner hides when no real IDs
     interstitialCooldownMs: 45000,
-    privacyPolicyUrl: '',     // optional URL for your own privacy policy (shown in Settings)
+    privacyPolicyUrl: '',                        // optional URL for your own privacy policy (shown in Settings)
   },
 };
 
