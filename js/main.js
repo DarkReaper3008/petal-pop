@@ -7,11 +7,13 @@ import { $, clamp } from './core/util.js';
 import { audio } from './core/audio.js';
 import * as ST from './game/state.js';
 import { levelDef, starsForScore, drawMap, nodePos, mapHeight, setMapStars,
+        zoneFor, MAP_TOP, NODE_GAP,
         getCloudTapTarget, setCloudTapTarget, clearCloudTapTarget,
         drawHighlightedCloud, triggerUnlockCelebration, updateUnlockCelebration,
         drawUnlockCelebration } from './game/levels.js';
 import { Board } from './game/board.js';
-import { showInterstitial } from './game/ads.js';
+import { showInterstitial, initAds } from './game/ads.js';
+import { requestLeaderboardSync } from './backend/leaderboard.js';
 import {
   initUI, closeScreens, toast, openLevelIntro, openResult, openPause,
   refreshTopbar, refreshHud, refreshBoosters, setArmed, setChrome, openShop,
@@ -63,6 +65,19 @@ function scrollToLevel(n, instant = false) {
   const target = clamp(p.y - H * 0.45, 0, maxScroll());
   if (instant) { scroll = target; scrollVel = 0; }
   else scrollVel = (target - scroll) * 6;
+}
+
+/* Floating chapter badge on the map: updates only when the chapter changes. */
+let lastZoneIndex = -1;
+function refreshZoneBadge() {
+  const nodeIndex = clamp(Math.floor((scroll + H * 0.45 - MAP_TOP) / NODE_GAP), 0, TOTAL_LEVELS - 1);
+  const z = zoneFor(nodeIndex + 1);
+  if (z.index === lastZoneIndex) return;
+  lastZoneIndex = z.index;
+  const c = $('#zone-chapter'), n = $('#zone-name'), b = $('#zone-blurb');
+  if (c) c.textContent = `Chapter ${z.chapter}`;
+  if (n) n.textContent = z.name;
+  if (b) b.textContent = z.blurb;
 }
 
 /* ── map input ──────────────────────────────────────────────────────────── */
@@ -185,13 +200,14 @@ function finishLevel(win, score) {
     if (ST.lives() > 0) ST.loseLife();
   }
   refreshTopbar();
+  requestLeaderboardSync();
 
   openResult({
     win, score, stars, reward, def,
     best: ST.bestFor(def.n),
   });
 
-  // 80/20: interstitial after every level outcome (cooldown lives in ads.js)
+  // Interstitial at a natural break; cooldown + ad mode live in ads.js.
   if (win) audio.sfx('star');
   showInterstitial();
 }
@@ -304,6 +320,7 @@ function frameInner(now) {
       scrollVel *= 0.92;
     }
     drawMap(ctx, W, H, scroll, ST.S.level, TOTAL_LEVELS, time);
+    refreshZoneBadge();
     drawHighlightedCloud(ctx, W, H, scroll, ST.S.level, TOTAL_LEVELS, time);
     updateUnlockCelebration(dt, time);
     drawUnlockCelebration(ctx, scroll);
@@ -366,6 +383,7 @@ function boot() {
   window.__pp_haptics = ST.S.settings.haptics;
   setMapStars((n) => ST.starsFor(n));
 
+  initAds();
   initUI(app);
   resize();
   setChrome('map');
@@ -374,6 +392,9 @@ function boot() {
 
   ST.S.stats.sessions++;
   ST.save();
+  // When Firebase is configured and cloud sync is on, the debounced refresh
+  // publishes the local save and pulls the live board in the background.
+  requestLeaderboardSync();
 
   const loader = document.querySelector?.('#loader');
   if (loader) {
@@ -390,7 +411,7 @@ function boot() {
     const submitWelcome = () => {
       audio.init();
       const val = (wInput.value || '').trim();
-      if (val) ST.rename(val);
+      if (val) { ST.rename(val); requestLeaderboardSync(); }
       localStorage.setItem('petalpop.welcomed', '1');
       welcome.classList.add('hidden');
       audio.sfx('unlock');

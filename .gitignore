@@ -14,3 +14,10 @@ npm-debug.log*
 
 # Local scratch
 *.log
+
+# Terraform (provider plugin cache + state may contain project metadata)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log

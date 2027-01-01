@@ -73,7 +73,7 @@ function fresh() {
     piggy: 0,
     stats: { ads: 0, sessions: 0, wins: 0, fails: 0, bestChain: 0 },
     streak: { day: '', count: 0 },
-    settings: { sound: true, music: true, haptics: true },
+    settings: { sound: true, music: true, haptics: true, cloud: true },
   };
 }
 

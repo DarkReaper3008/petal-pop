@@ -29,6 +29,9 @@ jobs:
           mkdir -p _site
           cp index.html _site/
           cp -r css js _site/
+          # Real AdSense sites need ads.txt at the site root. It is intentionally
+          # untracked until you replace the placeholder with your publisher ID.
+          if [ -f ads.txt ]; then cp ads.txt _site/; fi
 
       - name: Setup Pages
         uses: actions/configure-pages@v5

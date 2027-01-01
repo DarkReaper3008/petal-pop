@@ -279,16 +279,18 @@ const GLYPHS = { leaf: glyphLeaf, flower: glyphFlower, berry: glyphBerry, mushro
 
 /* ══ PUBLIC: TILE SPRITE ═════════════════════════════════════════════════ */
 
-/** A playable tile: pure floating handcrafted nature glyph (no outer box). */
-export function tileArt(type, size = 64) {
+/** A playable tile: pure floating handcrafted nature glyph (no outer box).
+ *  `special` adds a readable power badge: 'row' ↔, 'col' ↕, 'burst' ✹ or
+ *  'rainbow' (a colour-cycling halo). */
+export function tileArt(type, size = 64, special = null) {
   const t = TILES[type] || TILES.leaf;
-  return sprite(`tile:${type}@${size}`, size, size, (ctx, w, h) => {
+  return sprite(`tile:${type}:${special || 'plain'}@${size}`, size, size, (ctx, w, h) => {
     const cx = w / 2;
     const cy = h / 2;
     // soft subtle ambient glow behind each piece so it pops off the board
     const halo = ctx.createRadialGradient(cx, cy + h * 0.04, w * 0.06, cx, cy, w * 0.44);
-    halo.addColorStop(0, rgba(t.light, 0.52));
-    halo.addColorStop(0.65, rgba(t.base, 0.16));
+    halo.addColorStop(0, rgba(t.light, special ? 0.72 : 0.52));
+    halo.addColorStop(0.65, rgba(t.base, special ? 0.28 : 0.16));
     halo.addColorStop(1, rgba(t.base, 0));
     ctx.fillStyle = halo;
     ctx.beginPath();
@@ -297,6 +299,84 @@ export function tileArt(type, size = 64) {
 
     // draw the nature glyph scaled up so it fills the cell without a box frame
     GLYPHS[type](ctx, w * 1.32, cx, cy, t.deep, t.light);
+
+    if (!special) return;
+
+    if (special === 'rainbow') {
+      // colour-wheel halo: unmistakable "match me with anything" piece
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.lineCap = 'round';
+      ctx.globalAlpha = 0.95;
+      const rainbow = ['#ff8fa8', '#ffc66e', '#ffe98a', '#8fd6a3', '#86c5f2', '#b9a2f2'];
+      for (let i = 0; i < rainbow.length; i++) {
+        ctx.strokeStyle = rainbow[i];
+        ctx.lineWidth = w * 0.055;
+        ctx.beginPath();
+        ctx.arc(0, 0, w * 0.40, (i / 6) * Math.PI * 2 - 0.2, ((i + 1) / 6) * Math.PI * 2 - 0.14);
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(255,255,255,.9)';
+      ctx.beginPath();
+      ctx.arc(w * 0.30, -w * 0.30, w * 0.05, 0, 7);
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    if (special === 'row' || special === 'col') {
+      const horizontal = special === 'row';
+      ctx.rotate(horizontal ? 0 : Math.PI / 2);
+      // golden streak behind the glyph
+      const gl = ctx.createLinearGradient(-w * 0.42, 0, w * 0.42, 0);
+      gl.addColorStop(0, 'rgba(255,255,255,0)');
+      gl.addColorStop(0.2, 'rgba(255,242,190,.85)');
+      gl.addColorStop(0.8, 'rgba(255,242,190,.85)');
+      gl.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = gl;
+      roundRect(ctx, -w * 0.42, -w * 0.085, w * 0.84, w * 0.17, w * 0.085);
+      ctx.fill();
+      // two crisp arrowheads
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = 'rgba(190,132,38,.85)';
+      ctx.lineWidth = w * 0.018;
+      for (const dir of [-1, 1]) {
+        ctx.save();
+        ctx.scale(dir, 1);
+        ctx.beginPath();
+        ctx.moveTo(w * 0.40, 0);
+        ctx.lineTo(w * 0.27, -w * 0.085);
+        ctx.lineTo(w * 0.27, w * 0.085);
+        ctx.closePath();
+        ctx.fill(); ctx.stroke();
+        ctx.restore();
+      }
+      ctx.fillStyle = '#fff7d6';
+      ctx.strokeStyle = 'rgba(190,132,38,.7)';
+      ctx.beginPath(); ctx.arc(0, 0, w * 0.065, 0, 7); ctx.fill(); ctx.stroke();
+    } else if (special === 'burst') {
+      // gem-like bloom star in the top-right corner + warm rim
+      ctx.strokeStyle = 'rgba(255,224,138,.9)';
+      ctx.lineWidth = w * 0.035;
+      ctx.beginPath();
+      ctx.arc(0, 0, w * 0.41, 0, Math.PI * 2);
+      ctx.stroke();
+      const bx = w * 0.27, by = -w * 0.27;
+      ctx.fillStyle = '#ffcf5c';
+      ctx.strokeStyle = 'rgba(160,104,20,.65)';
+      ctx.lineWidth = w * 0.018;
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const rr = i % 2 ? w * 0.055 : w * 0.13;
+        const a = (i / 10) * Math.PI * 2 - Math.PI / 2;
+        const x = bx + Math.cos(a) * rr, y = by + Math.sin(a) * rr;
+        if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+      }
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
+    ctx.restore();
   });
 }
 
@@ -445,11 +525,62 @@ function iRestart(ctx, s, c) {
   ctx.fillStyle = c;
   ctx.beginPath(); ctx.moveTo(s * .78, s * .18); ctx.lineTo(s * .82, s * .44); ctx.lineTo(s * .57, s * .40); ctx.closePath(); ctx.fill();
 }
+function iFlower(ctx, s) {
+  // five blush petals + sunny centre
+  for (let i = 0; i < 5; i++) {
+    ctx.save();
+    ctx.translate(s * .5, s * .5);
+    ctx.rotate((i / 5) * Math.PI * 2 - Math.PI / 2);
+    const pg = ctx.createLinearGradient(0, -s * .44, 0, -s * .04);
+    pg.addColorStop(0, '#ffb3cc'); pg.addColorStop(1, '#e57fa3');
+    ctx.fillStyle = pg;
+    ctx.beginPath(); ctx.ellipse(0, -s * .25, s * .125, s * .19, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = rgba('#ffffff', .35);
+    ctx.beginPath(); ctx.ellipse(-s * .03, -s * .30, s * .04, s * .07, -.2, 0, 7); ctx.fill();
+    ctx.restore();
+  }
+  const cg = ctx.createRadialGradient(s * .46, s * .44, s * .02, s * .5, s * .5, s * .16);
+  cg.addColorStop(0, '#fff7cf'); cg.addColorStop(1, '#e8a53a');
+  ctx.fillStyle = cg;
+  ctx.beginPath(); ctx.arc(s * .5, s * .5, s * .14, 0, 7); ctx.fill();
+}
+function iPiggy(ctx, s) {
+  ctx.save();
+  // legs
+  ctx.fillStyle = '#e58fa8';
+  roundRect(ctx, s * .25, s * .72, s * .13, s * .18, s * .05); ctx.fill();
+  roundRect(ctx, s * .60, s * .72, s * .13, s * .18, s * .05); ctx.fill();
+  // body + head
+  const g = ctx.createLinearGradient(0, s * .26, 0, s * .86);
+  g.addColorStop(0, '#ffd5e0'); g.addColorStop(1, '#f2a3b8');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.ellipse(s * .46, s * .56, s * .34, s * .27, 0, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(s * .76, s * .49, s * .18, 0, 7); ctx.fill();
+  // ear
+  ctx.beginPath(); ctx.moveTo(s * .68, s * .33); ctx.lineTo(s * .82, s * .29); ctx.lineTo(s * .78, s * .43); ctx.closePath(); ctx.fill();
+  // snout
+  ctx.fillStyle = '#ffc0d0';
+  ctx.beginPath(); ctx.ellipse(s * .91, s * .53, s * .085, s * .07, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = '#d97b95';
+  ctx.beginPath(); ctx.arc(s * .895, s * .52, s * .015, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(s * .935, s * .54, s * .015, 0, 7); ctx.fill();
+  // eye + slot + highlight
+  ctx.fillStyle = '#4d5b53';
+  ctx.beginPath(); ctx.arc(s * .77, s * .45, s * .025, 0, 7); ctx.fill();
+  ctx.fillStyle = '#8f5f70';
+  roundRect(ctx, s * .38, s * .33, s * .18, s * .055, s * .027); ctx.fill();
+  ctx.fillStyle = rgba('#ffffff', .55);
+  ctx.beginPath(); ctx.ellipse(s * .34, s * .47, s * .07, s * .045, -.5, 0, 7); ctx.fill();
+  // curly tail
+  ctx.strokeStyle = '#f2a3b8'; ctx.lineWidth = s * .05; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.arc(s * .15, s * .48, s * .07, .6, 4.1); ctx.stroke();
+  ctx.restore();
+}
 
 const ICONS = {
   heart:   (ctx, s) => iHeart(ctx, s, '#f2a3b8'),
   coin:    iCoin,
-  gear:    (ctx, s) => iGear(ctx, s, PAL.inkSoft),
+  gear:    (ctx, s) => iGear(ctx, s, '#6f8a7a'),
   trophy:  iTrophy,
   pause:   (ctx, s) => iPause(ctx, s, PAL.ink),
   star:    (ctx, s) => iStar(ctx, s),
@@ -463,6 +594,8 @@ const ICONS = {
   lock:    (ctx, s) => iLock(ctx, s, PAL.inkSoft),
   play:    (ctx, s) => iPlay(ctx, s, '#ffffff'),
   restart: (ctx, s) => iRestart(ctx, s, PAL.ink),
+  flower:  iFlower,
+  piggy:   iPiggy,
 };
 
 export function iconArt(name, size = 32) {
@@ -563,51 +696,97 @@ export function nodeArt(size = 78, state = 'open') {
 
 /* ══ WORLD ART ═══════════════════════════════════════════════════════════ */
 
-/** One tiling meadow strip painted behind the level map. */
+/** Seamless transparent meadow decoration strip (trees, clouds, ponds,
+ *  flowers) painted behind the level map. The base wash comes from levels.js
+ *  so every chapter can tint the world without a tile seam. */
 export function meadowStrip(w = 720, h = 1024, seed = 7) {
-  return sprite(`meadow:${w}x${h}:${seed}`, w, h, (ctx, W, H) => {
+  return sprite(`meadow2:${w}x${h}:${seed}`, w, h, (ctx, W, H) => {
     const r = rng(seed);
-    const g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, '#eaf4ff'); g.addColorStop(.42, '#f4f9ec');
-    g.addColorStop(1, '#e3f2e0');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    const wrap = (x, y, rad, fn) => {
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+        const px = x + dx * W, py = y + dy * H;
+        if (px + rad < 0 || px - rad > W || py + rad < 0 || py - rad > H) continue;
+        fn(px, py);
+      }
+    };
 
-    // soft clouds
-    ctx.fillStyle = 'rgba(255,255,255,.75)';
+    // soft pastel hills / glades
+    const glades = ['rgba(205,236,208,.55)', 'rgba(226,242,214,.48)', 'rgba(255,232,238,.34)', 'rgba(213,236,250,.36)'];
     for (let i = 0; i < 7; i++) {
-      const x = r() * W, y = r() * H * .45, s = 40 + r() * 70;
-      for (const [dx, dy, rr] of [[0, 0, 1], [.7, .15, .75], [-.7, .18, .7], [.2, -.3, .6]]) {
-        ctx.beginPath(); ctx.arc(x + dx * s, y + dy * s, s * rr * .5, 0, 7); ctx.fill();
-      }
+      const x = r() * W, y = r() * H, rx = W * (.35 + r() * .35), ry = 90 + r() * 100;
+      const col = glades[(r() * glades.length) | 0];
+      wrap(x, y, rx, (px, py) => {
+        const g = ctx.createRadialGradient(px, py, 10, px, py, rx);
+        g.addColorStop(0, col); g.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.ellipse(px, py, rx, ry, 0, 0, 7); ctx.fill();
+      });
     }
-    // rolling hills
-    ctx.fillStyle = '#d5ecd4';
-    ctx.beginPath(); ctx.moveTo(0, H * .58);
-    for (let x = 0; x <= W; x += 24) ctx.lineTo(x, H * .58 + Math.sin(x * .012) * 34);
-    ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = '#c4e3c6';
-    ctx.beginPath(); ctx.moveTo(0, H * .70);
-    for (let x = 0; x <= W; x += 24) ctx.lineTo(x, H * .70 + Math.cos(x * .009) * 40);
-    ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.closePath(); ctx.fill();
 
-    // trees
-    for (let i = 0; i < 12; i++) {
-      const x = r() * W, y = H * (.55 + r() * .42), s = 34 + r() * 40;
-      ctx.fillStyle = '#b08968';
-      roundRect(ctx, x - s * .07, y, s * .14, s * .8, s * .06); ctx.fill();
-      const crown = ['#8fc79a', '#7bbd8b', '#a3d3ae'][(r() * 3) | 0];
-      ctx.fillStyle = crown;
-      for (const [dx, dy, rr] of [[0, -.15, 1], [.55, .1, .72], [-.55, .12, .7], [0, .35, .62]]) {
-        ctx.beginPath(); ctx.arc(x + dx * s * .7, y + dy * s, s * .5 * rr, 0, 7); ctx.fill();
-      }
+    // tiny ponds with a glint
+    for (let i = 0; i < 2; i++) {
+      const x = W * (.2 + i * .58) + r() * 40, y = H * (.22 + i * .45) + r() * 40;
+      const rx = 68 + r() * 30, ry = 34 + r() * 18;
+      wrap(x, y, rx + 10, (px, py) => {
+        ctx.fillStyle = 'rgba(185,222,246,.62)';
+        ctx.beginPath(); ctx.ellipse(px, py, rx, ry, 0, 0, 7); ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.ellipse(px - rx * .15, py - ry * .2, rx * .45, ry * .28, -.2, 0, 7); ctx.stroke();
+      });
     }
-    // flowers
-    const petals = ['#ffd3e2', '#ffe7b8', '#e9f1ff', '#f0eaff'];
-    for (let i = 0; i < 130; i++) {
-      const x = r() * W, y = H * (.5 + r() * .5), s = 3 + r() * 4;
-      ctx.fillStyle = petals[(r() * petals.length) | 0];
-      ctx.beginPath(); ctx.arc(x, y, s, 0, 7); ctx.fill();
-      ctx.fillStyle = '#dfa641'; ctx.beginPath(); ctx.arc(x, y, s * .4, 0, 7); ctx.fill();
+
+    // clouds
+    for (let i = 0; i < 9; i++) {
+      const x = r() * W, y = r() * H, s = 34 + r() * 54;
+      wrap(x, y, s * 1.4, (px, py) => {
+        ctx.fillStyle = `rgba(255,255,255,${.42 + r() * .28})`;
+        for (const [dx, dy, rr] of [[0, 0, 1], [.7, .15, .75], [-.7, .18, .7], [.2, -.3, .6], [-.25, -.18, .55]]) {
+          ctx.beginPath(); ctx.arc(px + dx * s, py + dy * s, s * rr * .5, 0, 7); ctx.fill();
+        }
+      });
+    }
+
+    // fluffy trees with little blossom dots
+    for (let i = 0; i < 14; i++) {
+      const x = r() * W, y = r() * H, s = 36 + r() * 44;
+      const crown = ['#9ad1a6', '#88c697', '#b0dcb8', '#a6d6c1'][(r() * 4) | 0];
+      const blossom = ['#ffd3e2', '#fff0bd', '#ffffff'][(r() * 3) | 0];
+      wrap(x, y + s, s * 1.5, (px, py) => {
+        ctx.fillStyle = '#c39c77';
+        roundRect(ctx, px - s * .075, py - s * .1, s * .15, s * .95, s * .06); ctx.fill();
+        ctx.fillStyle = crown;
+        for (const [dx, dy, rr] of [[0, -.2, 1], [.58, .08, .72], [-.58, .1, .7], [0, .32, .66]]) {
+          ctx.beginPath(); ctx.arc(px + dx * s * .72, py + dy * s - s * .3, s * .5 * rr, 0, 7); ctx.fill();
+        }
+        ctx.fillStyle = blossom;
+        for (let k = 0; k < 4; k++) {
+          ctx.beginPath(); ctx.arc(px + (r() - .5) * s * .9, py - s * .55 + (r() - .4) * s * .65, s * .06, 0, 7); ctx.fill();
+        }
+      });
+    }
+
+    // flower clusters + grass tufts
+    const petals = ['#ffd3e2', '#ffe7b8', '#e9f1ff', '#f0eaff', '#ffffff'];
+    for (let i = 0; i < 120; i++) {
+      const x = r() * W, y = r() * H, s = 2.6 + r() * 3.4;
+      const col = petals[(r() * petals.length) | 0];
+      wrap(x, y, 8, (px, py) => {
+        ctx.fillStyle = 'rgba(255,255,255,.5)';
+        for (let p = 0; p < 5; p++) {
+          const a = (p / 5) * Math.PI * 2 + x;
+          ctx.fillStyle = col;
+          ctx.beginPath(); ctx.arc(px + Math.cos(a) * s, py + Math.sin(a) * s, s * .82, 0, 7); ctx.fill();
+        }
+        ctx.fillStyle = '#e8ae4b'; ctx.beginPath(); ctx.arc(px, py, s * .62, 0, 7); ctx.fill();
+      });
+    }
+    // drifting pollen dots
+    for (let i = 0; i < 46; i++) {
+      const x = r() * W, y = r() * H, s = 1.2 + r() * 2;
+      wrap(x, y, 3, (px, py) => {
+        ctx.fillStyle = `rgba(255,255,255,${.35 + r() * .35})`;
+        ctx.beginPath(); ctx.arc(px, py, s, 0, 7); ctx.fill();
+      });
     }
   });
 }
@@ -664,8 +843,8 @@ export function starArt(size = 56, on = true) {
 }
 
 /** Procedural "sponsored creative" for the simulated ad slot. */
-export function adArt(w = 360, h = 270, seed = 3) {
-  return sprite(`adart:${w}x${h}:${seed}`, w, h, (ctx, W, H) => {
+export function adArt(w = 360, h = 270, seed = 3, title = 'Petal Pop') {
+  return sprite(`adart:${w}x${h}:${seed}:${title}`, w, h, (ctx, W, H) => {
     const r = rng(seed);
     const g = ctx.createLinearGradient(0, 0, W, H);
     g.addColorStop(0, '#cfe9d6'); g.addColorStop(.5, '#ffe1ec'); g.addColorStop(1, '#e5edff');
@@ -686,15 +865,15 @@ export function adArt(w = 360, h = 270, seed = 3) {
     ctx.fillStyle = '#4d5b53';
     ctx.textAlign = 'center';
     ctx.font = `800 ${Math.round(H * .115)}px ui-rounded, system-ui, sans-serif`;
-    ctx.fillText('Bloom Gardens', W / 2, H * .74);
+    ctx.fillText(String(title).slice(0, 20), W / 2, H * .74);
     ctx.font = `600 ${Math.round(H * .062)}px ui-rounded, system-ui, sans-serif`;
     ctx.fillStyle = '#7d8c84';
-    ctx.fillText('Plant · Grow · Relax', W / 2, H * .845);
+    ctx.fillText('Demo placement · not a real ad', W / 2, H * .845);
     ctx.fillStyle = '#8fc79a';
     roundRect(ctx, W * .28, H * .88, W * .44, H * .09, H * .045); ctx.fill();
     ctx.fillStyle = '#fff';
     ctx.font = `800 ${Math.round(H * .055)}px ui-rounded, system-ui, sans-serif`;
-    ctx.fillText('INSTALL FREE', W / 2, H * .945);
+    ctx.fillText('DEMO ONLY', W / 2, H * .945);
   });
 }
 

@@ -1,0 +1,8 @@
+# Google AdSense ads.txt record.
+# Copy this file to `ads.txt` in the repo root and replace
+# pub-XXXXXXXXXXXXXXXX with your own 16-digit AdSense publisher ID
+# (find it in AdSense → Account → Account information → Publisher ID).
+#
+# Only commit `ads.txt` once it contains YOUR real publisher ID. A placeholder
+# record can stop real ads from being authorized for your domain.
+google.com, pub-XXXXXXXXXXXXXXXX, DIRECT, f08c47fec0942fa0

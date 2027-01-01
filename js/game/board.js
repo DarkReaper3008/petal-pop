@@ -63,7 +63,9 @@ export class Board {
     this.particles = [];
     this.confetti = [];
     this.floats = [];
+    this.waves = [];
     this.banner = null;
+    this.specialsMade = 0;
     this.spawnInitial();
     this.hooks.onScore?.(this.score);
     this.hooks.onMoves?.(this.moves);
@@ -80,38 +82,105 @@ export class Board {
     this.bakeBackdrop();
   }
 
-  /** Level backdrop: a cached sky→cream wash (the canvas is opaque, so this
-   *  also replaces whatever the map left behind) + the board panel and its
-   *  72-cell checkerboard, which are static and used to be re-pathed every frame. */
+  /** Level backdrop: a cached sunlit garden page + the board panel and its
+   *  72-cell checkerboard, both static and baked into bitmaps. */
   bakeBackdrop() {
     const { ctx, cell, ox, oy } = this;
-    const dpr = ctx.getTransform().a || 1;
+    const dpr = (ctx && ctx.getTransform && ctx.getTransform().a) || 1;
     const bw = cell * COLS, bh = cell * ROWS;
 
-    // full-screen wash
-    const bg = ctx.createLinearGradient(0, 0, 0, this.h);
-    bg.addColorStop(0, '#e9f1ff');
-    bg.addColorStop(.55, '#f7fbf4');
-    bg.addColorStop(1, '#fdf7ef');
+    const pg = document.createElement('canvas');
+    pg.width = Math.max(1, Math.round(this.w * dpr));
+    pg.height = Math.max(1, Math.round(this.h * dpr));
+    const p = pg.getContext('2d');
+    p.scale(dpr, dpr);
+
+    // full-screen garden wash (sun glow + pastel bokeh + corner sprigs)
+    const bg = p.createLinearGradient(0, 0, 0, this.h);
+    bg.addColorStop(0, '#e7f1ff');
+    bg.addColorStop(.52, '#f6fbf0');
+    bg.addColorStop(1, '#fdf6ec');
     this.bg = bg;
+    p.fillStyle = bg;
+    p.fillRect(0, 0, this.w, this.h);
+
+    // warm morning sun
+    const glow = p.createRadialGradient(this.w * .86, this.h * .1, 6, this.w * .86, this.h * .1, Math.max(this.w, this.h) * .62);
+    glow.addColorStop(0, 'rgba(255,247,213,.86)');
+    glow.addColorStop(.45, 'rgba(255,247,220,.26)');
+    glow.addColorStop(1, 'rgba(255,255,255,0)');
+    p.fillStyle = glow;
+    p.fillRect(0, 0, this.w, this.h);
+
+    // soft pastel bokeh
+    const blobs = [
+      [-10, this.h * .22, 110, 'rgba(205,236,208,.34)'],
+      [this.w * .96, this.h * .48, 130, 'rgba(255,226,236,.34)'],
+      [this.w * .1, this.h * .88, 120, 'rgba(255,244,209,.4)'],
+      [this.w * .92, this.h * .93, 100, 'rgba(220,235,255,.36)'],
+    ];
+    for (const [x, y, r, col] of blobs) {
+      p.fillStyle = col;
+      p.beginPath(); p.arc(x, y, r, 0, Math.PI * 2); p.fill();
+    }
+
+    // leaf sprigs tucked in the bottom corners
+    const sprig = (sx, sy, dir) => {
+      p.save();
+      p.translate(sx, sy);
+      p.scale(dir, 1);
+      p.strokeStyle = 'rgba(92,150,112,.4)'; p.lineWidth = 3; p.lineCap = 'round';
+      p.beginPath(); p.moveTo(0, 0); p.quadraticCurveTo(26, -22, 52, -40); p.stroke();
+      for (let i = 0; i < 3; i++) {
+        p.fillStyle = i % 2 ? 'rgba(143,199,154,.5)' : 'rgba(116,181,133,.5)';
+        p.save();
+        p.translate(12 + i * 15, -9 - i * 10);
+        p.rotate(-0.75 - i * .18);
+        p.beginPath(); p.ellipse(0, 0, 15, 6, 0, 0, Math.PI * 2); p.fill();
+        p.restore();
+      }
+      p.restore();
+    };
+    sprig(14, this.h - 18, 1);
+    sprig(this.w - 14, this.h - 18, -1);
+
+    this.page = pg;
 
     // panel + checkerboard baked into one bitmap
-    const pad = 12, cw = bw + pad * 2, ch = bh + pad * 2;
+    const pad = 14, cw = bw + pad * 2, ch = bh + pad * 2;
     const cv = document.createElement('canvas');
     cv.width = Math.max(1, Math.round(cw * dpr));
     cv.height = Math.max(1, Math.round(ch * dpr));
     const g = cv.getContext('2d');
     g.scale(dpr, dpr);
 
-    g.fillStyle = 'rgba(255,255,255,.42)';
-    roundRect(g, 0, 0, cw, ch, 26); g.fill();
-    g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 3;
-    roundRect(g, 1.5, 1.5, cw - 3, ch - 3, 26); g.stroke();
+    // soft drop shadow behind the tray
+    g.save();
+    g.shadowColor = 'rgba(52,92,70,.22)';
+    g.shadowBlur = 22;
+    g.shadowOffsetY = 10;
+    g.fillStyle = 'rgba(255,255,255,.62)';
+    roundRect(g, 4, 4, cw - 8, ch - 8, 28); g.fill();
+    g.restore();
+
+    const panelG = g.createLinearGradient(0, 0, 0, ch);
+    panelG.addColorStop(0, 'rgba(255,255,255,.72)');
+    panelG.addColorStop(1, 'rgba(255,250,242,.60)');
+    g.fillStyle = panelG;
+    roundRect(g, 0, 0, cw, ch, 28); g.fill();
+    g.strokeStyle = 'rgba(255,255,255,.95)'; g.lineWidth = 3;
+    roundRect(g, 1.5, 1.5, cw - 3, ch - 3, 28); g.stroke();
+    g.strokeStyle = 'rgba(95,155,115,.16)'; g.lineWidth = 1.5;
+    roundRect(g, 5, 5, cw - 10, ch - 10, 24); g.stroke();
 
     for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
-      g.fillStyle = (r + c) % 2 ? 'rgba(255,255,255,.30)' : 'rgba(255,255,255,.14)';
+      const mintCell = (r + c) % 2 === 0;
+      g.fillStyle = mintCell ? 'rgba(255,255,255,.54)' : 'rgba(224,244,229,.42)';
       roundRect(g, pad + c * cell + 3, pad + r * cell + 3, cell - 6, cell - 6, cell * .22);
       g.fill();
+      g.strokeStyle = mintCell ? 'rgba(255,255,255,.55)' : 'rgba(143,199,154,.16)';
+      g.lineWidth = 1;
+      g.stroke();
     }
     this.backdrop = cv;
     this.backdropAt = { x: ox - pad, y: oy - pad, w: cw, h: ch };
@@ -161,40 +230,49 @@ export class Board {
     }
   }
 
-  mkTile(type, r, c) {
-    return { id: ++UID, type, r, c, px: c, py: r, cleared: false, pop: 0, scale: 1, alpha: 1 };
+  mkTile(type, r, c, special = null) {
+    return { id: ++UID, type, r, c, px: c, py: r, cleared: false, pop: 0, scale: 1, alpha: 1, special, spawn: 0 };
   }
 
   /* ── match detection ──────────────────────────────────────────────────── */
+  /** Scan rows and columns for runs of 3+. Returns the union of matched cells
+   *  plus the individual runs (used to grow special blooms). */
+  analyzeMatches() {
+    const runs = [];
+    const cells = new Set();
+    const scan = (dir) => {
+      const outer = dir === 'row' ? ROWS : COLS;
+      const inner = dir === 'row' ? COLS : ROWS;
+      const at = (a, b) => (dir === 'row' ? this.tileAt(a, b) : this.tileAt(b, a));
+      for (let a = 0; a < outer; a++) {
+        let start = 0;
+        for (let b = 1; b <= inner; b++) {
+          const prev = at(a, b - 1);
+          const cur = b < inner ? at(a, b) : null;
+          const same = prev && cur && !prev.cleared && !cur.cleared && prev.type === cur.type;
+          if (!same) {
+            if (b - start >= 3) {
+              const list = [];
+              for (let k = start; k < b; k++) {
+                const r = dir === 'row' ? a : k, c = dir === 'row' ? k : a;
+                list.push({ r, c });
+                cells.add(key(r, c));
+              }
+              const first = this.tileAt(list[0].r, list[0].c);
+              runs.push({ dir, type: first ? first.type : null, cells: list, len: list.length });
+            }
+            start = b;
+          }
+        }
+      }
+    };
+    scan('row');
+    scan('col');
+    return { cells, runs };
+  }
+
   findMatches() {
-    const out = new Set();
-    // horizontal
-    for (let r = 0; r < ROWS; r++) {
-      let start = 0;
-      for (let c = 1; c <= COLS; c++) {
-        const a = this.tileAt(r, c - 1);
-        const b = c < COLS ? this.tileAt(r, c) : null;
-        const same = a && b && !a.cleared && !b.cleared && a.type === b.type;
-        if (!same) {
-          if (c - start >= 3) for (let k = start; k < c; k++) out.add(key(r, k));
-          start = c;
-        }
-      }
-    }
-    // vertical
-    for (let c = 0; c < COLS; c++) {
-      let start = 0;
-      for (let r = 1; r <= ROWS; r++) {
-        const a = this.tileAt(r - 1, c);
-        const b = r < ROWS ? this.tileAt(r, c) : null;
-        const same = a && b && !a.cleared && !b.cleared && a.type === b.type;
-        if (!same) {
-          if (r - start >= 3) for (let k = start; k < r; k++) out.add(key(k, c));
-          start = r;
-        }
-      }
-    }
-    return out;
+    return this.analyzeMatches().cells;
   }
 
   /** All legal first moves (used for hints and dead-board detection). */
@@ -209,6 +287,11 @@ export class Board {
           if (r2 >= ROWS || c2 >= COLS) continue;
           const b = this.grid[r2][c2];
           if (!b) continue;
+          // a rainbow bloom can be swapped with any neighbour
+          if (a.special === 'rainbow' || b.special === 'rainbow') {
+            moves.push([{ r, c }, { r: r2, c: c2 }]);
+            continue;
+          }
           this.swapCells(a, b);
           const ok = this.findMatches().size > 0;
           this.swapCells(a, b);
@@ -364,9 +447,18 @@ export class Board {
 
   /* ── resolution ───────────────────────────────────────────────────────── */
   resolveSwap() {
-    const matches = this.findMatches();
-    if (!matches.size) {
-      const [a, b] = this.pair;
+    const [a, b] = this.pair;
+    // ── Rainbow Bloom: swap it with ANY neighbour to clear that colour ────
+    if (a.special === 'rainbow' || b.special === 'rainbow') {
+      this.moves--;
+      this.hooks.onMoves?.(this.moves);
+      this.chain = 1;
+      this.fireRainbowSwap(a, b);
+      return;
+    }
+
+    const { cells, runs } = this.analyzeMatches();
+    if (!cells.size) {
       // mark both tiles for a Candy Crush style wiggle
       a.wiggle = b.wiggle = 0.3;
       this.swapCells(a, b);              // put them back
@@ -382,7 +474,43 @@ export class Board {
     this.moves--;
     this.hooks.onMoves?.(this.moves);
     this.chain = 1;
-    this.beginClearFromSet(matches);
+    this.beginClearFromMatches(cells, runs);
+  }
+
+  /** Turn a swap with a Rainbow Bloom into a big colour clear. */
+  fireRainbowSwap(a, b) {
+    const cells = [];
+    const add = (r, c) => {
+      const t = this.tileAt(r, c);
+      if (t && !t.cleared) cells.push({ r, c });
+    };
+    if (a.special === 'rainbow' && b.special === 'rainbow') {
+      // double rainbow: clear the whole board
+      for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) add(r, c);
+      this.banner = { text: 'Double Rainbow!', t: 0 };
+    } else {
+      const rainbowTile = a.special === 'rainbow' ? a : b;
+      const other = rainbowTile === a ? b : a;
+      const targetType = other.type;
+      for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+        const t = this.grid[r][c];
+        if (t && (t.type === targetType || t === rainbowTile)) add(r, c);
+      }
+      add(other.r, other.c);
+      this.banner = { text: 'Rainbow Bloom!', t: 0 };
+    }
+    this.shake = Math.max(this.shake, 7);
+    audio.sfx('rainbow');
+    haptic(26);
+    for (const { r, c } of cells) {
+      const t = this.grid[r][c];
+      if (t) {
+        t.pop = 0;
+        // the rainbow has already done its job — don't let it re-trigger
+        if (t.special === 'rainbow') t.special = null;
+      }
+    }
+    this.beginClearWithBonus(cells, 1, this.val * 2);
   }
 
   beginClearFromSet(set) {
@@ -391,18 +519,161 @@ export class Board {
     this.beginClear(cells, this.chain);
   }
 
+  /** Resolve a set of match runs: grow special blooms, then clear the rest. */
+  beginClearFromMatches(cells, runs) {
+    const spawns = this.planSpecials(runs);
+    const clearCells = [];
+    for (const k of cells) {
+      if (spawns.has(k)) continue;
+      clearCells.push({ r: Math.floor(k / COLS), c: k % COLS });
+    }
+    let spawnBanner = null;
+    for (const [k, kind] of spawns) {
+      const r = Math.floor(k / COLS), c = k % COLS;
+      const t = this.grid[r][c];
+      if (!t || t.cleared) continue;
+      t.special = kind;
+      t.spawn = 1;
+      t.wiggle = 0.22;
+      spawnBanner = kind === 'rainbow' ? 'Rainbow Bloom!' : kind === 'burst' ? 'Burst Bloom!' : 'Line Bloom!';
+      const center = this.centerOf(r, c);
+      for (let i = 0; i < 10; i++) {
+        const ang = rnd(0, Math.PI * 2), sp = rnd(40, 140);
+        this.confetti.push({
+          x: center.x, y: center.y,
+          vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp - 40,
+          rot: rnd(0, 6.28), vr: rnd(-8, 8),
+          size: rnd(4, 8), life: rnd(.5, .9), t: 0,
+          color: i % 2 ? PAL.sun : '#ffffff', round: true,
+        });
+      }
+    }
+    if (spawnBanner && this.chain <= 1) {
+      this.banner = { text: spawnBanner, t: 0 };
+      audio.sfx('special');
+      haptic(18);
+    }
+    this.specialsMade += spawns.size;
+    this.beginClearWithBonus(clearCells, this.chain, spawns.size * Math.round(this.val * 1.5));
+  }
+
+  /** Decide which matched cells grow into special blooms. */
+  planSpecials(runs) {
+    const spawns = new Map();
+    if (!runs || !runs.length) return spawns;
+    const rowRuns = runs.filter((r) => r.dir === 'row');
+    const colRuns = runs.filter((r) => r.dir === 'col');
+    const take = (p, kind) => {
+      if (!p) return false;
+      const k = key(p.r, p.c);
+      if (spawns.has(k)) return false;
+      const t = this.tileAt(p.r, p.c);
+      if (!t || t.cleared || t.special) return false;
+      spawns.set(k, kind);
+      return true;
+    };
+    const swapBonus = (run) => {
+      if (!this.pair) return null;
+      for (const p of run.cells) {
+        if (this.pair.some((q) => q.r === p.r && q.c === p.c)) return p;
+      }
+      return null;
+    };
+    const pick = (run) => {
+      const candidates = run.cells.filter((p) => {
+        const t = this.tileAt(p.r, p.c);
+        return t && !t.cleared && !t.special;
+      });
+      if (!candidates.length) return null;
+      return swapBonus(run) || candidates[Math.floor(candidates.length / 2)];
+    };
+
+    // 1. L / T intersections → Burst Bloom (3×3 pop)
+    for (const rr of rowRuns) {
+      if (rr.len < 3) continue;
+      for (const cr of colRuns) {
+        if (cr.len < 3) continue;
+        const shared = rr.cells.find((p) => cr.cells.some((q) => q.r === p.r && q.c === p.c));
+        if (shared) take(shared, 'burst');
+      }
+    }
+    // 2. Five in a row → Rainbow Bloom
+    for (const run of runs) {
+      if (run.len < 5) continue;
+      take(swapBonus(run) || pick(run), 'rainbow');
+    }
+    // 3. Four in a row → line-clearing bloom
+    for (const run of runs) {
+      if (run.len !== 4) continue;
+      take(swapBonus(run) || pick(run), run.dir === 'row' ? 'row' : 'col');
+    }
+    return spawns;
+  }
+
+  /** Expand a clear set through any special blooms caught inside it. */
+  expandSpecials(cells, protectedKeys = null) {
+    const seen = new Map();
+    const queue = [];
+    const add = (r, c) => {
+      if (r < 0 || r >= ROWS || c < 0 || c >= COLS) return;
+      const k = key(r, c);
+      if (seen.has(k)) return;
+      if (protectedKeys && protectedKeys.has(k)) return;
+      const t = this.grid[r][c];
+      if (!t || t.cleared) return;
+      seen.set(k, { r, c });
+      queue.push({ r, c });
+    };
+    for (const p of cells) add(p.r, p.c);
+    while (queue.length) {
+      const { r, c } = queue.shift();
+      const t = this.grid[r][c];
+      if (!t || !t.special) continue;
+      const kind = t.special;
+      if (kind === 'row') {
+        for (let cc = 0; cc < COLS; cc++) add(r, cc);
+      } else if (kind === 'col') {
+        for (let rr = 0; rr < ROWS; rr++) add(rr, c);
+      } else if (kind === 'burst') {
+        for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) add(r + dr, c + dc);
+      } else if (kind === 'rainbow') {
+        const types = TILE_KEYS.slice(0, this.def.types);
+        const pick = types[(Math.random() * types.length) | 0];
+        for (let rr = 0; rr < ROWS; rr++) for (let cc = 0; cc < COLS; cc++) {
+          const tt = this.grid[rr][cc];
+          if (tt && tt.type === pick) add(rr, cc);
+        }
+      }
+    }
+    return [...seen.values()];
+  }
+
+  beginClear(cells, chain, bonus = 0) {
+    this.beginClearWithBonus(cells, chain, bonus);
+  }
+
   /** Mark cells for removal and start the pop phase. */
-  beginClear(cells, chain) {
-    const live = cells.filter(({ r, c }) => this.grid[r][c] && !this.grid[r][c].cleared);
+  beginClearWithBonus(cells, chain, bonus = 0) {
+    let live = cells.filter(({ r, c }) => this.grid[r][c] && !this.grid[r][c].cleared);
+    if (!live.length) { this.phase = 'idle'; return; }
+    if (live.some(({ r, c }) => this.grid[r][c].special)) {
+      live = this.expandSpecials(live);
+    }
     if (!live.length) { this.phase = 'idle'; return; }
 
     const mult = 1 + (chain - 1) * 0.5;
-    let gained = 0;
+    let gained = Math.round(bonus);
+    let hadRainbow = false, hadSpecial = false;
     for (const { r, c } of live) {
       const t = this.grid[r][c];
+      if (t.special === 'rainbow') hadRainbow = true;
+      else if (t.special) hadSpecial = true;
+      if (t.special === 'row') this.waves.push({ kind: 'row', r, c, t: 0, life: .45 });
+      else if (t.special === 'col') this.waves.push({ kind: 'col', r, c, t: 0, life: .45 });
+      else if (t.special === 'burst') this.waves.push({ kind: 'burst', r, c, t: 0, life: .42 });
       t.cleared = true; t.pop = 0;
-      gained += Math.round(this.val * mult);
-      this.burst(r, c, t.type);
+      gained += Math.round(this.val * mult * (t.special ? 2 : 1));
+      this.burst(r, c, t.type, t.special ? 16 : 7);
     }
     // damaging adjacent mossy stones
     for (const { r, c } of live) {
@@ -430,7 +701,10 @@ export class Board {
       this.shake = Math.min(9, 3 + chain);
       audio.chain(chain);
       haptic(15 + chain * 5);
-    } else {
+    } else if (hadRainbow || hadSpecial) {
+      this.shake = Math.max(this.shake, hadRainbow ? 8 : 5);
+      if (hadSpecial) audio.sfx('line');
+    } else if (!this.banner || this.banner.t > 0.4) {
       audio.sfx('pop');
     }
 
@@ -506,7 +780,11 @@ export class Board {
       const j = (Math.random() * (i + 1)) | 0;
       [types[i], types[j]] = [types[j], types[i]];
     }
-    tiles.forEach((t, i) => { t.type = types[i]; t.cleared = false; });
+    tiles.forEach((t, i) => {
+      t.type = types[i]; t.cleared = false;
+      // a shuffle re-rolls the garden — specials don't teleport with the colours
+      t.special = null; t.spawn = 0; t.wiggle = 0;
+    });
     // guarantee the shuffled board actually has a move
     for (let a = 0; a < 8 && !this.findMoves().length; a++) {
       const m = tiles[(Math.random() * tiles.length) | 0];
@@ -515,7 +793,8 @@ export class Board {
     }
     this.banner = { text: 'Seed Toss!', t: 0 };
     this.hint = null; this.idleT = 0;
-    if (this.findMatches().size) { this.chain = 1; this.beginClearFromSet(this.findMatches()); }
+    const after = this.analyzeMatches();
+    if (after.cells.size) { this.chain = 1; this.beginClearFromMatches(after.cells, after.runs); }
   }
 
   /* ── boosters ─────────────────────────────────────────────────────────── */
@@ -562,12 +841,12 @@ export class Board {
   }
 
   /* ── particles & floating text ────────────────────────────────────────── */
-  burst(r, c, type) {
+  burst(r, c, type, count = 7) {
     const { x, y } = this.centerOf(r, c);
     const color = type ? TILES[type].base : '#cfd8cd';
     const deep = type ? TILES[type].deep : '#9fb0a4';
-    for (let i = 0; i < 7; i++) {
-      const a = rnd(0, Math.PI * 2), sp = rnd(70, 260);
+    for (let i = 0; i < count; i++) {
+      const a = rnd(0, Math.PI * 2), sp = rnd(70, 260 + count * 14);
       this.particles.push({
         x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 90,
         rot: rnd(0, 6.28), vr: rnd(-9, 9),
@@ -595,6 +874,7 @@ export class Board {
       t.py += (t.r - t.py) * k;
       if (Math.abs(t.c - t.px) < 0.004) t.px = t.c;
       if (Math.abs(t.r - t.py) < 0.004) t.py = t.r;
+      if (t.spawn > 0) t.spawn = Math.max(0, t.spawn - dt * 3.2);
       if (t.cleared) { t.pop = Math.min(1, t.pop + dt * 4.2); t.alpha = 1 - t.pop; t.scale = 1 + t.pop * 0.55; }
     }
 
@@ -617,10 +897,10 @@ export class Board {
         break;
       case 'fall':
         if (this.pt >= 0.29) {
-          const matches = this.findMatches();
-          if (matches.size) {
+          const res = this.analyzeMatches();
+          if (res.cells.size) {
             this.chain++;
-            this.beginClearFromSet(matches);
+            this.beginClearFromMatches(res.cells, res.runs);
           } else {
             this.chain = 0;
             this.phase = 'idle';
@@ -673,6 +953,8 @@ export class Board {
     this.confetti = this.confetti.filter((p) => p.t < p.life);
     for (const f of this.floats) { f.t += dt; f.y += f.vy * dt; f.vy *= 0.94; }
     this.floats = this.floats.filter((f) => f.t < f.life);
+    for (const w of this.waves) w.t += dt;
+    this.waves = this.waves.filter((w) => w.t < w.life);
   }
 
   checkEnd() {
@@ -698,12 +980,42 @@ export class Board {
     ctx.save();
     if (this.shake > 0) ctx.translate(rnd(-1, 1) * this.shake, rnd(-1, 1) * this.shake);
 
-    // backdrop wash (cached gradient) + baked panel/checkerboard
-    ctx.fillStyle = this.bg;
-    ctx.fillRect(-24, -24, this.w + 48, this.h + 48);
+    // sunlit garden page (baked bitmap) + panel/checkerboard; overscan so a
+    // screen-shake translation never reveals bare canvas at the edges
+    if (this.page) {
+      ctx.drawImage(this.page, -24, -24, this.w + 48, this.h + 48);
+    } else {
+      ctx.fillStyle = this.bg;
+      ctx.fillRect(-24, -24, this.w + 48, this.h + 48);
+    }
     if (this.backdrop) {
       const b = this.backdropAt;
       ctx.drawImage(this.backdrop, b.x, b.y, b.w, b.h);
+    }
+
+    // special-bloom energy waves (rows, columns, 3×3 bursts)
+    for (const wv of this.waves) {
+      const p = wv.t / wv.life;
+      const a = (1 - p) * 0.75;
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.fillStyle = wv.kind === 'burst' ? 'rgba(255,234,170,.75)' : 'rgba(255,250,231,.82)';
+      if (wv.kind === 'row') {
+        const y = oy + wv.r * cell;
+        const hh = cell * (0.35 + p * 0.65);
+        roundRect(ctx, ox + 2, y + (cell - hh) / 2, cell * COLS - 4, hh, cell * 0.3);
+        ctx.fill();
+      } else if (wv.kind === 'col') {
+        const x = ox + wv.c * cell;
+        const ww = cell * (0.35 + p * 0.65);
+        roundRect(ctx, x + (cell - ww) / 2, oy + 2, ww, cell * ROWS - 4, cell * 0.3);
+        ctx.fill();
+      } else {
+        const { x, y } = this.centerOf(wv.r, wv.c);
+        const rr = cell * (0.9 + p * 1.9);
+        ctx.beginPath(); ctx.arc(x, y, rr, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
     }
 
     // obstacles
@@ -762,18 +1074,21 @@ export class Board {
     for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
       const t = this.grid[r][c];
       if (!t) continue;
-      const art = tileArt(t.type, artSize);
+      const art = tileArt(t.type, artSize, t.special);
       const x = ox + (t.px + 0.5) * cell;
       const y = oy + (t.py + 0.5) * cell;
       const isSel = this.sel && this.sel.r === t.r && this.sel.c === t.c;
-      if (t.alpha === 1 && t.scale === 1 && !t.wiggle && !isSel) {
+      const glow = t.special ? 1 + Math.sin(this.t * 4.5 + t.id) * 0.045 : 1;
+      const spawnPop = t.spawn > 0 ? 1 + t.spawn * 0.28 : 1;
+      if (t.alpha === 1 && t.scale === 1 && !t.wiggle && !isSel && glow === 1 && !t.special) {
         ctx.drawImage(art, x - size / 2, y - size / 2, size, size);
       } else {
         ctx.save();
         ctx.globalAlpha = t.alpha;
         ctx.translate(x, y);
         const breathe = isSel ? 1 + Math.sin(this.t * 8) * 0.06 : 1;
-        if (t.scale !== 1 || isSel) ctx.scale(t.scale * breathe, t.scale * breathe);
+        const sc = t.scale * breathe * glow * spawnPop;
+        if (sc !== 1) ctx.scale(sc, sc);
         if (t.wiggle) ctx.rotate(t.wiggle);
         ctx.drawImage(art, -size / 2, -size / 2, size, size);
         ctx.restore();

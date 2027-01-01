@@ -8,5 +8,8 @@
     "test": "node test/run.mjs",
     "tune": "node test/tune.mjs",
     "serve": "node test/serve.mjs"
+  },
+  "dependencies": {
+    "firebase": "^13.5.1"
   }
 }

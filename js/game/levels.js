@@ -9,6 +9,45 @@ import { PAL, meadowStrip, nodeArt, canopyArt, iconArt } from '../gfx/sprites.js
 export const COLS = 8;
 export const ROWS = 9;
 
+/* ── chapters (one per ten levels) ────────────────────────────────────────
+   Each chapter has its own mood palette and chapter card, inspired by the
+   storybook stage-map and starlit star-path references from the OpenGame UI
+   database (Pinfall Forecast, Dreamstar Quartet). */
+export const ZONES = [
+  { name: 'Dewdrop Dell',      blurb: 'Where every petal wakes with the sun.',  sky: '#e7f3ff', mid: '#f7fbef', ground: '#e4f2e0', canopy: '#3c6350' },
+  { name: 'Blossom Brook',     blurb: 'Pink petals drift down the lazy stream.', sky: '#ffedf5', mid: '#fff7f3', ground: '#f0ebfa', canopy: '#48605f' },
+  { name: 'Honey Hollow',      blurb: 'Golden afternoons hum with busy bees.', sky: '#fff5d8', mid: '#fffbea', ground: '#f2f4dc', canopy: '#4c6147' },
+  { name: 'Mossy Glen',        blurb: 'Old stones sleep under velvet moss.',    sky: '#e4f4ea', mid: '#f2f9ee', ground: '#dcefe2', canopy: '#355c50' },
+  { name: 'Firefly Glade',     blurb: 'A lilac dusk lit by drifting lanterns.', sky: '#ebe6ff', mid: '#f6efff', ground: '#e5e5fb', canopy: '#3f4f70' },
+  { name: 'Starlit Grove',     blurb: 'The meadow touches the Milky Way.',       sky: '#dfe9ff', mid: '#eef0ff', ground: '#e8e4fa', canopy: '#354668' },
+];
+
+const LEVEL_NAMES = [
+  'Morning Dew', 'Clover Path', 'Petal Pond', 'Bumblebee Bend', 'Buttercup Bank',
+  'Willow Whisk', 'Daisy Drift', 'Sunbeam Steps', 'Mistdrop Mill', 'Meadow Gate',
+  'Brookside Bloom', 'Cherry Crossing', 'Lily Lantern', 'Peachy Path', 'Tulip Trot',
+  'Berry Bridge', 'Rosehip Row', 'Honeydew Hollow', 'Garden Swing', 'Petal Parade',
+  'Honeycomb Hill', 'Beehive Bower', 'Clovercomb', 'Golden Grove', 'Nectar Nook',
+  'Pollen Pointe', 'Honeysuckle Hill', 'Amber Arch', 'Sunflower Stroll', 'Comb Keep',
+  'Fern Ferry', 'Mosslight Walk', 'Mushroom Mill', 'Spore Spring', 'Shade Stretch',
+  'Toadstool Turn', 'Lichen Lane', 'Pebble Pass', 'Bramble Bend', 'Glen Gate',
+  'Lantern Leaf', 'Glowberry Gully', 'Twilight Trail', 'Moonpetal Mill', 'Starlight Stream',
+  'Glimmer Grove', 'Nightbloom Nook', 'Ember Blossom', 'Firefly Faire', 'Lullaby Lagoon',
+  'Comet Clover', 'Moonvine Mews', 'Galaxy Garden', 'Silver Stem', 'Celestial Spring',
+  'Aurora Arbor', 'Dreamdrop Dell', 'Wishwillow', 'Starfall Steps', 'Everbloom Summit',
+];
+
+export function levelName(n) {
+  const i = Math.max(0, Math.min(LEVEL_NAMES.length - 1, (n | 0) - 1));
+  return LEVEL_NAMES[i];
+}
+
+export function zoneFor(n) {
+  const index = clamp(Math.floor((Math.max(1, n) - 1) / 10), 0, ZONES.length - 1);
+  const z = ZONES[index];
+  return { index, chapter: index + 1, start: index * 10 + 1, end: index * 10 + 10, ...z };
+}
+
 /* ── level definitions ──────────────────────────────────────────────────── */
 /** Mossy-stone patterns, indexed by (level % 4). Empty for early levels. */
 const BLOCK_PATTERNS = [
@@ -40,8 +79,18 @@ export function levelDef(n) {
   // never ask for less than the level before it — the bar must never drop
   const target = n > 1 ? Math.max(raw, levelDef(n - 1).target) : raw;
 
+  const NOTES = {
+    1: 'Swap two neighbours to match 3 petals and fill the score bar.',
+    2: 'Match 4 in a row or column to grow a line-clear bloom.',
+    3: 'Match 5 in a line for a Rainbow Bloom — swap it with any petal!',
+    4: 'Match an L or T shape to grow a Burst Bloom that pops a 3×3 patch.',
+    5: 'Cascades multiply your score — set up a chain reaction!',
+  };
+
   return {
     n,
+    name: levelName(n),
+    zone: zoneFor(n),
     target,
     moves,
     types,
@@ -49,11 +98,9 @@ export function levelDef(n) {
     star2: Math.round(target * 1.15),
     star3: Math.round(target * 1.42),
     reward: 40 + n * 10,
-    note: n === 1
-      ? 'Match 3 or more petals to reach the target.'
-      : blocks.length
-        ? 'Break the mossy stones by matching next to them.'
-        : 'Chain cascades for bonus points — every star pays out.',
+    note: NOTES[n] || (blocks.length
+      ? 'Break the mossy stones by matching petals next to them.'
+      : 'Chain cascades for bonus points — every star pays out.'),
   };
 }
 
@@ -94,14 +141,56 @@ const MEADOW_H = 1024;              // logical (CSS px) height of one strip
  * @param {number} total   total levels
  * @param {number} time    seconds, for the current-node pulse
  */
+/** Blend two #rrggbb colours. */
+function mixHex(a, b, t) {
+  const pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16);
+  const r = Math.round(lerp((pa >> 16) & 255, (pb >> 16) & 255, t));
+  const g = Math.round(lerp((pa >> 8) & 255, (pb >> 8) & 255, t));
+  const bl = Math.round(lerp(pa & 255, pb & 255, t));
+  return `rgb(${r},${g},${bl})`;
+}
+
+/** Which chapter palette sits around the middle of the viewport, with a soft
+ *  blend into the next chapter as the player scrolls. */
+function zonePalette(scroll, h) {
+  const nodeIndex = Math.max(0, (scroll + h * 0.45 - MAP_TOP) / NODE_GAP);
+  const zf = nodeIndex / 10;
+  const zi = clamp(Math.floor(zf), 0, ZONES.length - 1);
+  const zj = Math.min(ZONES.length - 1, zi + 1);
+  const t = clamp(zf - zi, 0, 1);
+  const a = ZONES[zi], b = ZONES[zj];
+  return {
+    sky: mixHex(a.sky, b.sky, t),
+    mid: mixHex(a.mid, b.mid, t),
+    ground: mixHex(a.ground, b.ground, t),
+  };
+}
+
 export function drawMap(ctx, w, h, scroll, progress, total, time) {
   if (!meadow || meadow.__w !== Math.round(w)) {
     meadow = meadowStrip(Math.round(w), MEADOW_H, 7);
     meadow.__w = Math.round(w);
   }
 
-  // ── background: tiled meadow with gentle parallax ──────────────────────
-  const off = ((scroll * 0.55) % MEADOW_H + MEADOW_H) % MEADOW_H;
+  // ── background: chapter-tinted sky→meadow wash ─────────────────────────
+  const pal = zonePalette(scroll, h);
+  const bg = ctx.createLinearGradient(0, 0, 0, h);
+  bg.addColorStop(0, pal.sky);
+  bg.addColorStop(0.42, pal.mid);
+  bg.addColorStop(1, pal.ground);
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  // warm sun bloom in the upper-right corner
+  const sun = ctx.createRadialGradient(w * 0.86, h * 0.12, 8, w * 0.86, h * 0.12, Math.max(w, h) * 0.55);
+  sun.addColorStop(0, 'rgba(255,247,214,.72)');
+  sun.addColorStop(0.45, 'rgba(255,244,214,.22)');
+  sun.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = sun;
+  ctx.fillRect(0, 0, w, h);
+
+  // ── seamless meadow decorations with gentle parallax ───────────────────
+  const off = ((scroll * 0.72) % MEADOW_H + MEADOW_H) % MEADOW_H;
   for (let y = -MEADOW_H + off; y < h + MEADOW_H; y += MEADOW_H) {
     ctx.drawImage(meadow, 0, y, w, MEADOW_H);
   }
@@ -159,9 +248,10 @@ export function drawMap(ctx, w, h, scroll, progress, total, time) {
       ctx.beginPath(); ctx.arc(p.x, ny, size * .68, 0, 7); ctx.fill();
       ctx.restore();
     }
-    // disc + level number + stars baked into one sprite (text rendering is
-    // expensive and this used to run for every visible node, every frame)
-    ctx.drawImage(nodeSprite(n, state, size, Math.min(3, starLookup(n))), p.x - size / 2, ny - size / 2);
+    // disc + level number + stars + level name pill baked into one sprite
+    // (text rendering is expensive and would otherwise run every frame)
+    const spr = nodeSprite(n, state, size, Math.min(3, starLookup(n)));
+    ctx.drawImage(spr, p.x - spr.width / 2, ny - size / 2);
 
     // bouncing guide arrow over the current node — "play the next level here"
     if (state === 'current') {
@@ -211,29 +301,48 @@ export function drawMap(ctx, w, h, scroll, progress, total, time) {
 let vignette = null, vignetteH = -1;
 
 const nodeCache = new Map();
-/** Node disc + level number + stars, baked once per (level, state, size, stars). */
+/** Node disc + level number + stars + name pill, baked once per
+ *  (level, state, size, stars). */
 function nodeSprite(n, state, size, earned) {
   const key = `${n}|${state}|${size}|${earned}`;
   let cv = nodeCache.get(key);
   if (cv) return cv;
 
+  const NW = 148;
   cv = document.createElement('canvas');
-  cv.width = size;
-  cv.height = Math.ceil(size * 1.12 + 10);      // stars hang below the disc
+  cv.width = NW;
+  cv.height = Math.ceil(size + 48);             // stars + name pill hang below
   const g = cv.getContext('2d');
+  const ox = (NW - size) / 2;
 
-  g.drawImage(nodeArt(size, state), 0, 0, size, size);
+  g.drawImage(nodeArt(size, state), ox, 0, size, size);
 
   g.fillStyle = state === 'current' ? '#ffffff' : PAL.ink;
   g.font = `900 ${Math.round(size * .38)}px ui-rounded, system-ui, sans-serif`;
   g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText(String(n), size / 2, size * .53);
+  g.fillText(String(n), NW / 2, size * .53);
 
+  // three little stars tucked under the disc
   for (let s = 0; s < 3; s++) {
-    g.globalAlpha = s < earned ? 1 : .35;
-    g.drawImage(iconArt('star', 18), size / 2 + (s - 1) * 17 - 8, size * 1.12 - 8, 16, 16);
+    g.globalAlpha = s < earned ? 1 : .32;
+    g.drawImage(iconArt('star', 18), NW / 2 + (s - 1) * 17 - 8, size * 1.04, 16, 16);
   }
   g.globalAlpha = 1;
+
+  // compact name pill so the map reads like a storybook trail
+  const name = levelName(n);
+  g.font = `800 10.5px ui-rounded, system-ui, sans-serif`;
+  const tw = Math.min(132, g.measureText(name).width + 18);
+  const pillY = size * 1.04 + 15;
+  g.fillStyle = state === 'current' ? 'rgba(255,255,255,.96)' : 'rgba(255,255,255,.82)';
+  roundRect(g, NW / 2 - tw / 2, pillY, tw, 18, 9);
+  g.fill();
+  g.strokeStyle = state === 'current' ? 'rgba(95,155,115,.65)' : 'rgba(95,155,115,.28)';
+  g.lineWidth = 1.2;
+  g.stroke();
+  g.fillStyle = state === 'current' ? PAL.forestDark : PAL.ink;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(name, NW / 2, pillY + 9.5, tw - 10);
 
   nodeCache.set(key, cv);
   return cv;
@@ -250,15 +359,30 @@ function drawPath(ctx, w, from, to, scroll, h) {
   for (let i = Math.max(0, from); i <= to; i++) pts.push(nodePos(i, w));
   if (pts.length < 2) return;
 
-  ctx.strokeStyle = rgba(PAL.pathEdge, .95);
-  ctx.lineWidth = 34;
+  // soft ribbon shadow
+  ctx.save();
+  ctx.translate(0, 4);
+  ctx.strokeStyle = 'rgba(95,120,104,.16)';
+  ctx.lineWidth = 38;
   strokePolyline(ctx, pts);
-  ctx.strokeStyle = rgba(PAL.path, 1);
-  ctx.lineWidth = 24;
+  ctx.restore();
+  // warm storybook ribbon
+  ctx.strokeStyle = rgba('#e8cfa9', .98);
+  ctx.lineWidth = 36;
   strokePolyline(ctx, pts);
-  // dashed centre line
-  ctx.strokeStyle = 'rgba(255,255,255,.7)';
+  ctx.strokeStyle = rgba('#fbf0da', 1);
+  ctx.lineWidth = 27;
+  strokePolyline(ctx, pts);
+  ctx.strokeStyle = 'rgba(255,255,255,.55)';
+  ctx.lineWidth = 7;
+  ctx.save();
+  ctx.translate(-2, -3);
+  strokePolyline(ctx, pts);
+  ctx.restore();
+  // dashed centre trail
+  ctx.strokeStyle = 'rgba(255,255,255,.9)';
   ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
   ctx.setLineDash([2, 18]);
   strokePolyline(ctx, pts);
   ctx.setLineDash([]);
@@ -291,7 +415,7 @@ function buildForestStrips(w) {
   const seeds = { back: 1337, mid: 2468, fore: 3579 };
   const densities = { back: 0.6, mid: 1.0, fore: 0.8 };
   const scales = { back: 0.7, mid: 1.0, fore: 1.3 };
-  const alphas = { back: 0.35, mid: 0.55, fore: 0.75 };
+  const alphas = { back: 0.45, mid: 0.66, fore: 0.84 };
 
   for (const layer of FOREST_LAYERS) {
     const cv = document.createElement('canvas');
@@ -299,12 +423,13 @@ function buildForestStrips(w) {
     cv.height = FOREST_H;
     const g = cv.getContext('2d');
     const r = rng(seeds[layer]);
-    const greens = [PAL.forestDark, PAL.forestDeep, '#456b55', '#33513f'];
+    const greens = ['#355f50', '#3f6f5c', '#4b7d68', '#598c76', '#437461'];
     const density = densities[layer];
     const scale = scales[layer];
 
-    // Base dark mass
-    g.fillStyle = PAL.forestDark;
+    // Base forest mass — deep jade rather than flat black-green so the
+    // pastel palette carries into the overgrown chapters.
+    g.fillStyle = '#33594c';
     g.fillRect(0, 0, cv.width, FOREST_H);
 
     const wrap = (x, y, rr, fn) => {
@@ -340,16 +465,28 @@ function buildForestStrips(w) {
       });
     }
 
-    // Berries/flowers for color pops
-    const berryCount = Math.round(46 * density);
+    // Berries / glowing blossom buds for colour pops
+    const berryCount = Math.round(58 * density);
     for (let i = 0; i < berryCount; i++) {
-      const x = r() * cv.width, y = r() * FOREST_H, rr = (3 + r() * 4) * scale;
-      const col = ['#f2a3b8', '#f7c873', '#c9e6ff', '#f0eaff'][(r() * 4) | 0];
-      wrap(x, y, rr, (px, py) => {
-        g.globalAlpha = alphas[layer];
+      const x = r() * cv.width, y = r() * FOREST_H, rr = (3 + r() * 4.5) * scale;
+      const col = ['#f7b3c6', '#ffd98a', '#c9e6ff', '#f0eaff', '#ffffff'][(r() * 5) | 0];
+      wrap(x, y, rr * 2.5, (px, py) => {
+        g.globalAlpha = alphas[layer] * 0.35;
         g.fillStyle = col;
+        g.beginPath(); g.arc(px, py, rr * 2.3, 0, 7); g.fill();
+        g.globalAlpha = alphas[layer];
         g.beginPath(); g.arc(px, py, rr, 0, 7); g.fill();
       });
+    }
+
+    // soft moonlit mist bands inside the canopy
+    for (let i = 0; i < 9; i++) {
+      const x = r() * cv.width, y = r() * FOREST_H, rx = 90 + r() * 110, ry = 34 + r() * 44;
+      const mg = g.createRadialGradient(x, y, 4, x, y, rx);
+      mg.addColorStop(0, `rgba(214,240,224,${0.10 * (layer === 'back' ? 1.4 : 1)})`);
+      mg.addColorStop(1, 'rgba(214,240,224,0)');
+      g.fillStyle = mg;
+      g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, 7); g.fill();
     }
 
     g.globalAlpha = 1;
@@ -401,16 +538,39 @@ function drawForest(ctx, w, h, scroll, progress, total, first, last, time) {
     }
   }
 
+  // soft mist glow rising off the canopy edge
+  const mist = ctx.createLinearGradient(0, massTop - 30, 0, massTop + 150);
+  mist.addColorStop(0, 'rgba(214,242,222,0)');
+  mist.addColorStop(0.35, 'rgba(214,242,222,.34)');
+  mist.addColorStop(1, 'rgba(214,242,222,0)');
+  ctx.fillStyle = mist;
+  ctx.fillRect(0, massTop - 30, w, 190);
+
   // Animated ragged top edge (moves with time for organic feel)
-  ctx.fillStyle = PAL.forestDark;
+  const edge = ctx.createLinearGradient(0, massTop, 0, massTop + 110);
+  edge.addColorStop(0, '#3d6a5a');
+  edge.addColorStop(1, '#33594c');
+  ctx.fillStyle = edge;
   ctx.beginPath();
-  ctx.moveTo(0, massTop + 60);
+  ctx.moveTo(0, massTop + 72);
   for (let x = 0; x <= w; x += 26) {
     const wave = Math.sin(x * .05 + time * 0.8) * 22 +
                  Math.cos(x * .017 - time * 0.5) * 16;
     ctx.lineTo(x, massTop + wave);
   }
-  ctx.lineTo(w, massTop + 60); ctx.closePath(); ctx.fill();
+  ctx.lineTo(w, massTop + 72); ctx.closePath(); ctx.fill();
+
+  // a few oversized foreground leaves poking out of the top edge
+  ctx.fillStyle = 'rgba(98,150,124,.85)';
+  for (let i = 0; i < 5; i++) {
+    const lx = w * (0.08 + i * 0.22) + Math.sin(i * 3.1) * 18;
+    const ly = massTop + 16 + Math.sin(time * 1.2 + i) * 5;
+    ctx.save();
+    ctx.translate(lx, ly);
+    ctx.rotate(-0.55 + i * 0.28 + Math.sin(time * 0.9 + i * 1.3) * 0.08);
+    ctx.beginPath(); ctx.ellipse(0, 0, 20, 9, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
 
   ctx.restore();
 

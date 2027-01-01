@@ -28,7 +28,19 @@ class AudioEngine {
     this.ctx = new AC();
     this.master = this.ctx.createGain();
     this.master.gain.value = 0.9;
-    this.master.connect(this.ctx.destination);
+    // gentle limiter/compressor so cascades and win stings never clip
+    if (this.ctx.createDynamicsCompressor) {
+      const comp = this.ctx.createDynamicsCompressor();
+      comp.threshold?.setValueAtTime?.(-10, this.ctx.currentTime);
+      comp.knee?.setValueAtTime?.(14, this.ctx.currentTime);
+      comp.ratio?.setValueAtTime?.(4, this.ctx.currentTime);
+      comp.attack?.setValueAtTime?.(0.004, this.ctx.currentTime);
+      comp.release?.setValueAtTime?.(0.18, this.ctx.currentTime);
+      this.master.connect(comp);
+      comp.connect(this.ctx.destination);
+    } else {
+      this.master.connect(this.ctx.destination);
+    }
 
     this.sfxBus = this.ctx.createGain();
     this.sfxBus.gain.value = this.sfxOn ? 0.85 : 0;
@@ -157,12 +169,33 @@ class AudioEngine {
       case 'chain': {
         // pitch rises with the cascade depth — the classic match-3 reward
         const scale = [0, 2, 4, 7, 9, 11, 12, 14, 16, 19];
-        const semi = scale[clamp(arguments.length ? this._chain || 1 : 1, 0, scale.length - 1)];
+        const semi = scale[clamp((this._chain || 1) - 1, 0, scale.length - 1)];
         const base = 392 * Math.pow(2, semi / 12);
         this.tone({ f: base, to: base * 1.5, dur: .22, type: 'triangle', gain: .30 });
         this.tone({ f: base * 2, dur: .16, type: 'sine', gain: .14, when: .03 });
         break;
       }
+      case 'special':
+        // ascending shimmer when a new power bloom grows
+        [660, 880, 1175].forEach((f, i) => this.tone({ f, dur: .16, type: 'triangle', gain: .22, when: i * .055 }));
+        this.noise({ dur: .22, gain: .08, f: 4200, q: 1.1, when: .04 });
+        break;
+      case 'line':
+        // energetic swoosh for row / column / burst blooms
+        this.noise({ dur: .26, gain: .26, f: 2400, q: .8 });
+        this.tone({ f: 520, to: 1320, dur: .20, type: 'sawtooth', gain: .11 });
+        this.tone({ f: 780, to: 1560, dur: .18, type: 'triangle', gain: .18, when: .03 });
+        break;
+      case 'rainbow':
+        // bright arpeggio for the colour-clearing bloom
+        [523, 659, 784, 1046, 1318, 1568].forEach((f, i) =>
+          this.tone({ f, dur: .22, type: 'sine', gain: .20, when: i * .045 }));
+        [0, 2, 3].forEach((semi, i) => {
+          const f = 659.25 * Math.pow(2, semi / 12);
+          this.tone({ f, dur: .30, type: 'triangle', gain: .12, when: .08 + i * .04 });
+        });
+        this.noise({ dur: .38, gain: .10, f: 5600, q: .6, when: .08 });
+        break;
       default: break;
     }
   }

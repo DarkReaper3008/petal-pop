@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Only needed once real AdMob ads are swapped in (js/game/ads.js). -->
+    <!-- Needed when Firebase leaderboard sync or real web ads are configured.
+         The unconfigured default build makes no network requests. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application
