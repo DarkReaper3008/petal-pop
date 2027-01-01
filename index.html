@@ -11,6 +11,35 @@
 <body>
 
 <!-- ============================================================
+     2D LOADING SCREEN — procedural CSS/SVG botanical bloom
+     ============================================================ -->
+<div id="loader" aria-label="Loading Petal Pop">
+  <div class="loader-bg">
+    <span class="ld-blob b1"></span>
+    <span class="ld-blob b2"></span>
+    <span class="ld-blob b3"></span>
+  </div>
+  <div class="loader-center">
+    <div class="loader-bloom" aria-hidden="true">
+      <svg viewBox="0 0 120 120" width="108" height="108">
+        <g transform="translate(60,60)">
+          <ellipse cx="0" cy="-26" rx="14" ry="24" fill="#ff7aa8" transform="rotate(0)"/>
+          <ellipse cx="0" cy="-26" rx="14" ry="24" fill="#ff9cc2" transform="rotate(72)"/>
+          <ellipse cx="0" cy="-26" rx="14" ry="24" fill="#ff7aa8" transform="rotate(144)"/>
+          <ellipse cx="0" cy="-26" rx="14" ry="24" fill="#ff9cc2" transform="rotate(216)"/>
+          <ellipse cx="0" cy="-26" rx="14" ry="24" fill="#ff7aa8" transform="rotate(288)"/>
+          <circle cx="0" cy="0" r="15" fill="#ffe066"/>
+          <circle cx="-4" cy="-4" r="5" fill="#fff8cc" opacity="0.8"/>
+        </g>
+      </svg>
+    </div>
+    <h1 class="loader-title">Petal Pop</h1>
+    <p class="loader-sub">Waking up the meadow…</p>
+    <div class="loader-bar"><i></i></div>
+  </div>
+</div>
+
+<!-- ============================================================
      CANVAS STAGE — the only pixel-painted surface.
      Draws either the world MAP or the LEVEL BOARD (see js/main.js).
      ============================================================ -->

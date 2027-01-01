@@ -5,28 +5,28 @@
    ========================================================================== */
 
 :root{
-  /* palette — pastel nature */
-  --cream:      #fdf7ef;
-  --mint:       #e6f5ea;
-  --blush:      #ffe9f0;
-  --sky:        #e9f1ff;
-  --butter:     #fff3d6;
-  --lilac:      #f0eaff;
+  /* palette — vibrant sunlit garden */
+  --cream:      #fff9f0;
+  --mint:       #ddf7e4;
+  --blush:      #ffe0ec;
+  --sky:        #dff0ff;
+  --butter:     #fff0bd;
+  --lilac:      #ede4ff;
 
-  --leaf:       #8fc79a;
-  --leaf-deep:  #5f9b73;
-  --berry:      #f2a3b8;
-  --berry-deep: #d97b95;
-  --sun:        #f7c873;
-  --dew:        #9cc9f0;
-  --ink:        #4d5b53;
-  --ink-soft:   #7d8c84;
-  --line:       rgba(94,120,105,.18);
-  --card:       rgba(255,255,255,.92);
-  --shadow:     0 10px 30px rgba(74,102,86,.16);
-  --shadow-sm:  0 4px 14px rgba(74,102,86,.14);
+  --leaf:       #5cc478;
+  --leaf-deep:  #359654;
+  --berry:      #ff7aa2;
+  --berry-deep: #de4f7c;
+  --sun:        #ffbe42;
+  --dew:        #5cb4ff;
+  --ink:        #34463c;
+  --ink-soft:   #63786d;
+  --line:       rgba(62,102,78,.16);
+  --card:       rgba(255,255,255,.94);
+  --shadow:     0 14px 36px rgba(48,88,64,.18);
+  --shadow-sm:  0 5px 16px rgba(48,88,64,.14);
 
-  --r-lg: 26px;
+  --r-lg: 28px;
   --r-md: 18px;
   --r-sm: 12px;
 
@@ -36,6 +36,7 @@
 *{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
 html,body{
   margin:0; padding:0; height:100%; overflow:hidden;
+  overscroll-behavior:none;
   background:var(--cream); color:var(--ink);
   font-family:var(--font);
   -webkit-user-select:none; user-select:none;
@@ -420,7 +421,53 @@ button,input{ font-family:inherit; color:inherit; }
 }
 
 @media (max-width:380px){
-  .card{ padding:18px; }
-  .stat b{ font-size:17px; }
-  .bst{ width:52px; height:52px; }
+  .card{ padding:16px; }
+  .stat b{ font-size:16px; }
+  .bst{ width:54px; height:54px; }
+  .pill{ padding:7px 11px; font-size:14px; }
+  .btn{ min-height:46px; }
 }
+
+/* ── 2D animated loading screen ─────────────────────────────────────────── */
+#loader{
+  position:fixed; inset:0; z-index:99;
+  display:grid; place-items:center;
+  background:linear-gradient(160deg, #dff7e5 0%, #fff8eb 52%, #ffe3ee 100%);
+  transition:opacity .42s ease, visibility .42s ease;
+}
+#loader.done{ opacity:0; visibility:hidden; pointer-events:none; }
+.loader-bg{ position:absolute; inset:0; overflow:hidden; pointer-events:none; }
+.ld-blob{
+  position:absolute; border-radius:50%; filter:blur(28px); opacity:.55;
+  animation:ldFloat 6s ease-in-out infinite alternate;
+}
+.ld-blob.b1{ width:220px; height:220px; background:#8be0a2; top:-50px; left:-60px; }
+.ld-blob.b2{ width:200px; height:200px; background:#ffb3cf; bottom:-40px; right:-50px; animation-delay:-2s; }
+.ld-blob.b3{ width:170px; height:170px; background:#ffe082; top:45%; left:62%; animation-delay:-4s; }
+.loader-center{ position:relative; text-align:center; padding:24px; }
+.loader-bloom{
+  display:inline-block;
+  filter:drop-shadow(0 10px 20px rgba(222,79,124,.28));
+  animation:ldSpin 4.8s linear infinite, ldPulse 1.8s ease-in-out infinite alternate;
+}
+.loader-title{
+  margin:14px 0 4px; font-size:34px; font-weight:900; letter-spacing:-.02em;
+  background:linear-gradient(90deg, var(--leaf-deep), var(--berry-deep), #d98d12);
+  -webkit-background-clip:text; background-clip:text; color:transparent;
+}
+.loader-sub{ margin:0 0 18px; font-size:14px; font-weight:700; color:var(--ink-soft); }
+.loader-bar{
+  width:min(220px, 68vw); height:10px; margin:0 auto;
+  border-radius:999px; background:rgba(255,255,255,.78);
+  box-shadow:inset 0 1px 3px rgba(48,88,64,.16);
+  overflow:hidden;
+}
+.loader-bar > i{
+  display:block; height:100%; width:0%; border-radius:999px;
+  background:linear-gradient(90deg, var(--leaf), var(--sun), var(--berry));
+  animation:ldFill 1.1s cubic-bezier(.2,.85,.3,1) forwards;
+}
+@keyframes ldSpin{ from{ transform:rotate(0deg) } to{ transform:rotate(360deg) } }
+@keyframes ldPulse{ from{ scale:.94 } to{ scale:1.06 } }
+@keyframes ldFloat{ from{ transform:translate(0,0) } to{ transform:translate(18px,-16px) } }
+@keyframes ldFill{ from{ width:8% } to{ width:100% } }

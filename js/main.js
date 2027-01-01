@@ -374,6 +374,12 @@ function boot() {
 
   ST.S.stats.sessions++;
   ST.save();
+
+  const loader = document.querySelector?.('#loader');
+  if (loader) {
+    setTimeout(() => loader.classList.add('done'), 420);
+    setTimeout(() => loader.remove?.(), 950);
+  }
 }
 
 /* First gesture unlocks Web Audio (browser autoplay policy). */

@@ -90,41 +90,61 @@ class AudioEngine {
     if (!this.ctx || !this.sfxOn) return;
     switch (name) {
       case 'tap':
-        this.tone({ f: 720, to: 940, dur: .07, type: 'triangle', gain: .28 }); break;
+        this.tone({ f: 740, to: 980, dur: .07, type: 'triangle', gain: .28 }); break;
+      case 'hover':
+        this.tone({ f: 980, to: 1120, dur: .04, type: 'sine', gain: .09 }); break;
+      case 'select':
+        this.tone({ f: 620, to: 880, dur: .08, type: 'sine', gain: .24 });
+        this.tone({ f: 1180, dur: .05, type: 'triangle', gain: .10, when: .02 }); break;
       case 'swap':
-        this.tone({ f: 420, to: 660, dur: .10, type: 'triangle', gain: .32 }); break;
+        this.tone({ f: 420, to: 690, dur: .10, type: 'triangle', gain: .32 });
+        this.noise({ dur: .06, gain: .08, f: 1800, q: 2.0 }); break;
       case 'nope':
-        this.tone({ f: 210, to: 150, dur: .14, type: 'sawtooth', gain: .20 });
-        this.tone({ f: 180, to: 120, dur: .14, type: 'sawtooth', gain: .16, when: .07 }); break;
+        this.tone({ f: 210, to: 145, dur: .14, type: 'sawtooth', gain: .20 });
+        this.tone({ f: 175, to: 115, dur: .15, type: 'sawtooth', gain: .16, when: .07 }); break;
       case 'pop':
-        this.noise({ dur: .16, gain: .30, f: 2000 + Math.random() * 900, q: 1.4 });
-        this.tone({ f: 520 + Math.random() * 180, to: 900, dur: .10, type: 'triangle', gain: .18 }); break;
+        this.noise({ dur: .16, gain: .28, f: 2100 + Math.random() * 900, q: 1.5 });
+        this.tone({ f: 540 + Math.random() * 200, to: 960, dur: .11, type: 'triangle', gain: .20 });
+        this.tone({ f: 1080 + Math.random() * 260, dur: .06, type: 'sine', gain: .10, when: .02 }); break;
       case 'coin':
         this.tone({ f: 1180, dur: .06, type: 'square', gain: .16 });
-        this.tone({ f: 1560, dur: .12, type: 'square', gain: .14, when: .06 }); break;
+        this.tone({ f: 1568, dur: .14, type: 'triangle', gain: .20, when: .055 });
+        this.tone({ f: 2093, dur: .10, type: 'sine', gain: .10, when: .09 }); break;
       case 'heart':
         this.tone({ f: 520, to: 780, dur: .12, type: 'sine', gain: .30 });
-        this.tone({ f: 780, to: 1040, dur: .16, type: 'sine', gain: .24, when: .10 }); break;
+        this.tone({ f: 780, to: 1040, dur: .18, type: 'sine', gain: .24, when: .10 }); break;
       case 'click':
-        this.tone({ f: 900, to: 1200, dur: .05, type: 'triangle', gain: .22 }); break;
+        this.tone({ f: 920, to: 1240, dur: .05, type: 'triangle', gain: .22 }); break;
       case 'open':
-        this.tone({ f: 500, to: 900, dur: .16, type: 'sine', gain: .26 }); break;
+        this.tone({ f: 500, to: 920, dur: .16, type: 'sine', gain: .26 });
+        this.tone({ f: 750, to: 1120, dur: .12, type: 'triangle', gain: .10, when: .04 }); break;
       case 'close':
         this.tone({ f: 900, to: 520, dur: .14, type: 'sine', gain: .22 }); break;
       case 'hammer':
-        this.noise({ dur: .22, gain: .5, f: 700, q: .8 });
-        this.tone({ f: 180, to: 70, dur: .22, type: 'square', gain: .30 }); break;
+        this.noise({ dur: .22, gain: .5, f: 680, q: .8 });
+        this.tone({ f: 190, to: 65, dur: .24, type: 'square', gain: .30 }); break;
+      case 'rake':
+        for (let i = 0; i < 4; i++) this.noise({ dur: .08, gain: .22, f: 1400 + i * 380, q: 1.6, when: i * .045 });
+        this.tone({ f: 440, to: 880, dur: .20, type: 'triangle', gain: .20 }); break;
       case 'shuffle':
-        for (let i = 0; i < 6; i++) this.tone({ f: 500 + i * 90, dur: .06, type: 'triangle', gain: .16, when: i * .035 }); break;
+        for (let i = 0; i < 6; i++) this.tone({ f: 500 + i * 95, dur: .06, type: 'triangle', gain: .17, when: i * .035 }); break;
       case 'boost':
-        for (let i = 0; i < 3; i++) this.tone({ f: 660 * (1 + i * .34), dur: .14, type: 'sine', gain: .24, when: i * .07 }); break;
+        for (let i = 0; i < 3; i++) this.tone({ f: 660 * (1 + i * .34), dur: .15, type: 'sine', gain: .25, when: i * .065 }); break;
+      case 'levelStart':
+        [523, 659, 784].forEach((f, i) => this.tone({ f, dur: .18, type: 'triangle', gain: .22, when: i * .07 })); break;
+      case 'unlock':
+        [587, 740, 880, 1175].forEach((f, i) => this.tone({ f, dur: .24, type: 'sine', gain: .22, when: i * .08 }));
+        this.noise({ dur: .35, gain: .10, f: 4200, q: .8, when: .06 }); break;
+      case 'milestone':
+        this.tone({ f: 988, dur: .14, type: 'triangle', gain: .22 });
+        this.tone({ f: 1319, dur: .22, type: 'sine', gain: .22, when: .07 }); break;
       case 'star':
         this.tone({ f: 1560, dur: .30, type: 'sine', gain: .24 });
         this.tone({ f: 2080, dur: .34, type: 'sine', gain: .16, when: .05 }); break;
       case 'win': {
         const seq = [523, 659, 784, 1046, 1318];
-        seq.forEach((f, i) => this.tone({ f, dur: .30, type: 'triangle', gain: .26, when: i * .11 }));
-        this.noise({ dur: .5, gain: .12, f: 5200, q: .6, when: .1 });
+        seq.forEach((f, i) => this.tone({ f, dur: .32, type: 'triangle', gain: .28, when: i * .10 }));
+        this.noise({ dur: .55, gain: .14, f: 5200, q: .6, when: .1 });
         break;
       }
       case 'lose': {
