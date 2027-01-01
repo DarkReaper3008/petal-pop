@@ -1,23 +1,56 @@
-# Gradle / Android
-android/.gradle/
-android/build/
-android/app/build/
-android/local.properties
-android/release.keystore
-*.keystore
-*.jks
+# ==========================================================================
+# Petal Pop — gitignore
+# https://github.com/DarkReaper3008/petal-pop
+# ==========================================================================
 
+# ----------------------------------------------------------------------
 # Node / tooling
+# ----------------------------------------------------------------------
 node_modules/
 npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+package-lock.json # (if you commit lockfiles; otherwise lockfile)
+package.json
+
+# Environment / secrets
+.env
+*.env
+
+# Local storage / debug
 .DS_Store
+.local/
 
-# Local scratch
-*.log
-
-# Terraform (provider plugin cache + state may contain project metadata)
+# ----------------------------------------------------------------------
+# Terraform / GCP
+# ----------------------------------------------------------------------
 .terraform/
 *.tfstate
 *.tfstate.*
 *.tfplan
-crash.log
+*.tfvars
+
+# ----------------------------------------------------------------------
+# Runtime / build artefacts (plain‑static site, no bundler)
+# ----------------------------------------------------------------------
+dist/
+_build/
+*.bak
+*.orig
+
+# ----------------------------------------------------------------------
+# IDE / editor trash
+# ----------------------------------------------------------------------
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# ----------------------------------------------------------------------
+# Firebase CLI / tooling cache
+# ----------------------------------------------------------------------
+.firebase/
+!.firebaserc
+
+# ==========================================================================
