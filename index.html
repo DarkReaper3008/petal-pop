@@ -251,6 +251,24 @@
     </div>
   </div>
 
+  <!-- ── Startup player name pop-up ─────────────────────────── -->
+  <section id="scr-welcome" class="screen hidden" aria-labelledby="welcome-title">
+    <div class="card narrow">
+      <div class="card-head">
+        <i class="ico xl" data-ico="flower"></i>
+        <h2 id="welcome-title">Welcome to Petal Pop</h2>
+      </div>
+      <p class="note">Choose your gardener name to appear on the scoreboard and save your meadow progress.</p>
+      <label class="field">
+        <span>Your player name</span>
+        <input id="welcome-name" type="text" maxlength="16" placeholder="e.g. Sunbeam" autocomplete="off">
+      </label>
+      <div class="actions">
+        <button class="btn primary big" id="welcome-go" type="button">Enter the Meadow</button>
+      </div>
+    </div>
+  </section>
+
   <!-- ── Toast ───────────────────────────────────────────────── -->
   <div id="toast" class="hidden"></div>
 </div>

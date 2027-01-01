@@ -380,6 +380,25 @@ function boot() {
     setTimeout(() => loader.classList.add('done'), 420);
     setTimeout(() => loader.remove?.(), 950);
   }
+
+  // Startup player name pop-up for first-time visitors (saved in localStorage)
+  const welcome = document.querySelector?.('#scr-welcome');
+  const wInput = document.querySelector?.('#welcome-name');
+  const wGo = document.querySelector?.('#welcome-go');
+  if (welcome && wInput && wGo && !localStorage.getItem('petalpop.welcomed')) {
+    wInput.value = ST.S.name === 'You' ? '' : (ST.S.name || '');
+    const submitWelcome = () => {
+      audio.init();
+      const val = (wInput.value || '').trim();
+      if (val) ST.rename(val);
+      localStorage.setItem('petalpop.welcomed', '1');
+      welcome.classList.add('hidden');
+      audio.sfx('unlock');
+    };
+    wGo.addEventListener('click', submitWelcome);
+    wInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') submitWelcome(); });
+    setTimeout(() => welcome.classList.remove('hidden'), 650);
+  }
 }
 
 /* First gesture unlocks Web Audio (browser autoplay policy). */
